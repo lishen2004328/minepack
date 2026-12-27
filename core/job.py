@@ -45,13 +45,20 @@ class Job:
         self.events.put(event)
 
     def snapshot(self) -> dict:
+        if self.finished:
+            elapsed = round(max(0.0, self.finished - self.created), 1)
+        elif self.state in ('pending', 'running'):
+            elapsed = round(max(0.0, time.time() - self.created), 1)
+        else:
+            elapsed = None
         return {
             'id': self.id, 'kind': self.kind, 'path': self.path, 'state': self.state,
             'total': self.total, 'done': self.done, 'failed': self.failed,
             'chars_total': self.chars_total, 'chars_done': self.chars_done,
             'percent': round(100 * self.done / self.total, 1) if self.total else 0.0,
             'message': self.message,
-            'elapsed': round((self.finished or time.time()) - self.created, 1),
+            'created': self.created, 'finished': self.finished or 0.0,
+            'elapsed': elapsed,
             'result': self.result,
         }
 
@@ -105,12 +112,22 @@ class JobManager:
             if job:
                 out.append(job.snapshot())
             else:
-                out.append({'id': r['id'], 'kind': r['kind'], 'path': r['path'], 'state': r['state'],
+                st = r['state']
+                created = r['created'] or 0.0
+                finished = r['finished'] or 0.0
+                if finished and created:
+                    elapsed = round(max(0.0, finished - created), 1)
+                elif st in ('pending', 'running') and created:
+                    elapsed = round(max(0.0, time.time() - created), 1)
+                else:
+                    elapsed = None
+                out.append({'id': r['id'], 'kind': r['kind'], 'path': r['path'], 'state': st,
                             'total': r['total'] or 0, 'done': r['done'] or 0, 'failed': r['failed'] or 0,
                             'chars_total': r['chars_total'] or 0, 'chars_done': r['chars_done'] or 0,
                             'percent': round(100 * (r['done'] or 0) / r['total'], 1) if r['total'] else 0.0,
                             'message': r['message'] or '',
-                            'elapsed': round((r['finished'] or time.time()) - (r['created'] or time.time()), 1),
+                            'created': created, 'finished': finished,
+                            'elapsed': elapsed,
                             'result': json.loads(r['result']) if r['result'] else {}})
         for j in live:
             if j['id'] not in seen:
@@ -142,14 +159,16 @@ class JobManager:
 
 def start_translate(mgr: JobManager, path: str, items: list, cfg: llm.LLMConfig,
                     limit: int = 0, retranslate: bool = False,
-                    upgrade_from: str = '') -> Job:
+                    upgrade_from: str = '', meta: dict | None = None) -> Job:
     job = mgr.create('translate', path)
     head = items[:limit] if limit else items
     job.total = len(head)
     job.chars_total = sum(sum(len(t) for t in it['texts']) for it in head)
+    if meta:
+        job.result = {'meta': dict(meta)}
     mgr.persist(job, force=True)
     t = threading.Thread(target=_run_translate,
-                         args=(mgr, job, items, cfg, limit, retranslate, upgrade_from), daemon=True)
+                         args=(mgr, job, items, cfg, limit, retranslate, upgrade_from, meta), daemon=True)
     t.start()
     return job
 
@@ -185,7 +204,8 @@ def _kept_original(it, texts: list[str]) -> bool:
 
 
 def _run_translate(mgr: JobManager, job: Job, items: list, cfg: llm.LLMConfig,
-                   limit: int, retranslate: bool, upgrade_from: str = '') -> None:
+                   limit: int, retranslate: bool, upgrade_from: str = '',
+                   meta: dict | None = None) -> None:
     store = mgr.store_for(job.path)
     job.state = 'running'
     job.message = '准备中'
@@ -208,6 +228,20 @@ def _run_translate(mgr: JobManager, job: Job, items: list, cfg: llm.LLMConfig,
         else:
             pending = [it for it in head if store.lookup(it) is None]
         skipped_cached = len(head) - len(pending)
+        sample_keys = [f"{it.get('ns', '')}:{it.get('key', it['id'])}" if it.get('ns') else str(it.get('key', it['id'])) for it in pending[:8]]
+        job.result = {
+            **(job.result or {}),
+            'skipped_cached': skipped_cached,
+            'sample_keys': sample_keys,
+            'meta': {
+                **(meta or {}),
+                'provider': cfg.provider,
+                'model': cfg.model,
+                'limit': limit,
+                'retranslate': retranslate,
+                'upgrade_from': upgrade_from,
+            },
+        }
         job.total = len(pending)
         job.chars_total = sum(sum(len(t) for t in it['texts']) for it in pending)
         job.message = f'待翻 {len(pending)} 条' + (f'（跳过已有 {skipped_cached}）' if skipped_cached else '')
@@ -308,9 +342,11 @@ def _run_translate(mgr: JobManager, job: Job, items: list, cfg: llm.LLMConfig,
                     mgr.persist(job)
 
         job.result = {
+            **(job.result or {}),
             'translated': job.done,
             'failed': job.failed,
             'skipped_cached': skipped_cached,
+            'sample_keys': sample_keys,
             'errors': errors[:20],
             'qa_failures': qa_failures[:50],
             'store': str(store.path),

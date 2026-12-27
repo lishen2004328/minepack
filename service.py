@@ -205,8 +205,18 @@ def translate(path: str, limit: int = 0, retranslate: bool = False,
     items = scanner.filter_items(all_items, scopes, namespaces=namespaces)
     if not items:
         raise ValueError('所选翻译范围或命名空间内没有待翻译条目')
+    ns_list = [x.strip() for x in (namespaces.split(',') if isinstance(namespaces, str) else (namespaces or [])) if str(x).strip()]
+    meta = {
+        'scopes': sorted(norm) if norm else ['all'],
+        'namespaces': ns_list,
+        'provider': cfg.get('provider'),
+        'model': cfg.get('model'),
+        'upgrade_from': str(upgrade_from or ''),
+        'retranslate': bool(retranslate),
+        'limit': int(limit or 0),
+    }
     job = start_translate(manager(), path, items, llm.LLMConfig.from_dict(cfg),
-                          int(limit or 0), bool(retranslate), str(upgrade_from or ''))
+                          int(limit or 0), bool(retranslate), str(upgrade_from or ''), meta=meta)
     snap = job.snapshot()
     snap['scopes'] = sorted(norm) if norm else ['all']
     snap['provider'] = cfg.get('provider')

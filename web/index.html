@@ -1573,7 +1573,7 @@
             <div class="card-title-wrap">
               <div>
                 <h2 class="card-title">历史任务记录</h2>
-                <div class="card-desc">来自本地 SQLite <span class="mono">jobs</span> 表，重启后中断任务可续跑</div>
+                <div class="card-desc">来自本地 SQLite <span class="mono">jobs</span> 表；<b>双击任意行查看任务详情</b>，重启后中断任务可续跑</div>
               </div>
             </div>
             <button class="btn btn-sm" onclick="loadJobs()">
@@ -1958,19 +1958,20 @@
   </div>
 </div>
 
-<!-- ============== Job Failure Detail Modal ============== -->
+<!-- ============== Job Detail Modal ============== -->
 <div class="modal-backdrop" id="jobFailModal">
-  <div class="modal">
+  <div class="modal" style="width:min(760px,100%)">
     <div class="modal-head">
-      <h3 id="jobFailTitle">任务失败明细</h3>
+      <h3 id="jobFailTitle">任务详情</h3>
       <button class="btn btn-ghost btn-icon" onclick="closeJobFailModal()" title="关闭 (Esc)">
         <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="modal-body" style="overflow:auto" id="jobFailBody"></div>
+    <div class="modal-body" style="overflow:auto;gap:12px" id="jobFailBody"></div>
     <div class="modal-foot">
       <span class="hint" style="margin:0" id="jobFailHint"></span>
-      <div style="display:flex;gap:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="jobFailReviewBtn">打开译文复核</button>
         <button class="btn btn-sm" id="jobFailResumeBtn">继续翻译该整合包</button>
         <button class="btn btn-primary btn-sm" onclick="closeJobFailModal()">关闭</button>
       </div>
@@ -3079,53 +3080,130 @@ function renderJobsView() {
         <thead><tr><th>任务 ID</th><th>状态</th><th>目标整合包</th><th>进度</th><th>失败</th><th>耗时</th><th>说明</th><th>操作</th></tr></thead>
         <tbody>
           ${filtered.map(j => `
-            <tr>
+            <tr data-job-row="${esc(j.id)}" style="cursor:pointer" title="双击查看任务详情">
               <td class="mono nowrap">${esc(j.id)}</td>
               <td class="nowrap"><span class="badge ${badgeCls(j.state)}">${esc(stateLabel(j.state))}</span></td>
               <td class="strong truncate" style="max-width:165px" title="${esc(j.path)}">${esc(jobPackName(j))}</td>
               <td class="num nowrap"><span class="mini-bar" style="width:64px"><i style="width:${Math.min(100, j.percent || 0)}%"></i></span>${fmt(j.done)}/${fmt(j.total)}</td>
               <td class="num nowrap ${j.failed ? 'err' : ''}">${fmt(j.failed || 0)}</td>
-              <td class="num nowrap">${fmtDur(j.elapsed || 0)}</td>
+              <td class="num nowrap">${j.elapsed != null ? fmtDur(j.elapsed) : '—'}</td>
               <td class="truncate" style="max-width:150px" title="${esc(j.message)}">${esc(j.message || '—')}</td>
-              <td class="nowrap"><div style="display:flex;gap:5px;align-items:center">${
-                ((j.failed || 0) > 0 || (j.result?.errors || []).length || (j.result?.qa_failures || []).length)
-                  ? `<button class="btn btn-ghost btn-sm" data-fail-job="${esc(j.id)}">明细</button>`
-                  : ''
-              }${
+              <td class="nowrap"><div style="display:flex;gap:5px;align-items:center">
+                <button class="btn btn-ghost btn-sm" data-fail-job="${esc(j.id)}">详情</button>${
                 j.state === 'running'
                   ? `<button class="btn btn-sm" onclick="switchView('workbench');watch('${esc(j.id)}')">订阅</button>`
                   : (['interrupted', 'stopped', 'error'].includes(j.state) || (j.failed || 0) > 0
                       ? `<button class="btn btn-sm" data-resume-job="${esc(j.path)}">继续</button>`
-                      : (((j.failed || 0) === 0 && !(j.result?.errors || []).length) ? '—' : ''))
+                      : '')
               }</div></td>
             </tr>`).join('')}
         </tbody>
       </table>
     </div>`;
   wrap.querySelectorAll('[data-resume-job]').forEach(btn => {
-    btn.addEventListener('click', () => openProjectInWorkbench(btn.dataset.resumeJob, true));
+    btn.addEventListener('click', e => { e.stopPropagation(); openProjectInWorkbench(btn.dataset.resumeJob, true); });
   });
   wrap.querySelectorAll('[data-fail-job]').forEach(btn => {
-    btn.addEventListener('click', () => openJobFailModal(btn.dataset.failJob));
+    btn.addEventListener('click', e => { e.stopPropagation(); openJobFailModal(btn.dataset.failJob); });
   });
+  wrap.querySelectorAll('[data-job-row]').forEach(tr => {
+    tr.addEventListener('dblclick', () => openJobFailModal(tr.dataset.jobRow));
+  });
+}
+
+function fmtFullTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 
 function openJobFailModal(jid) {
   const j = (STATE.jobs || []).find(x => x.id === jid);
   if (!j) return;
-  const errs = j.result?.errors || [];
-  const qaf = j.result?.qa_failures || [];
-  $('jobFailTitle').textContent = `任务失败明细 · ${jid}`;
-  $('jobFailHint').textContent = `失败 ${fmt(j.failed || 0)} 条 · 错误 ${errs.length} · 质检失败示例 ${qaf.length}`;
+  const res = j.result || {};
+  const meta = res.meta || null;
+  const errs = res.errors || [];
+  const qaf = res.qa_failures || [];
+  const skip = res.skipped_cached;
+  const sampleKeys = res.sample_keys || [];
+  const badgeCls = { done: 'badge-ok', running: 'badge-acc', error: 'badge-err', stopped: 'badge-warn', interrupted: 'badge-warn' }[j.state] || '';
+  const stateLabel = { done: '已完成', running: '运行中', error: '出错', stopped: '已停止', interrupted: '已中断', pending: '排队中' }[j.state] || j.state;
+
+  $('jobFailTitle').innerHTML = `任务详情 · <span class="mono">${esc(jid)}</span> <span class="badge ${badgeCls}" style="margin-left:6px;vertical-align:middle">${esc(stateLabel)}</span>`;
+  $('jobFailHint').textContent = '双击列表任意行可随时查看详情';
+
+  let explain = '';
+  if (j.state === 'interrupted') {
+    explain = '该任务因进程退出或程序关闭而中断（已翻译的条目都已实时落库）。再次启动翻译时会自动跳过已译条目，只续传剩余部分。';
+  } else if (skip != null && skip > 0 && (j.total || 0) < 500) {
+    explain = `这是一轮增量/补漏重试：本轮自动跳过了 ${fmt(skip)} 条已译缓存，仅对剩余 ${fmt(j.total)} 条未译或曾失败的条目发起了翻译。`;
+  } else if (skip != null && skip > 0) {
+    explain = `本轮跳过了 ${fmt(skip)} 条已译缓存，实际计划处理 ${fmt(j.total)} 条新条目。`;
+  } else if ((j.total || 0) <= 30 && j.state === 'done') {
+    explain = '这是一轮小批量测试/试跑任务，用来快速验证通道与排版效果。';
+  } else if (j.state === 'done') {
+    explain = `该轮任务已执行完毕，成功写入 ${fmt(j.done)} 条译文${j.failed ? `（另有 ${fmt(j.failed)} 条质检未过或请求失败，后续可再点继续重试）` : ''}。`;
+  } else {
+    explain = j.message || '暂无额外说明。';
+  }
+
+  const pct = Number(j.percent || 0);
   const blocks = [];
+
+  blocks.push(`<div class="banner ${j.state === 'error' ? 'err' : (j.state === 'interrupted' || j.state === 'stopped' ? 'warn' : 'ok')}" style="margin-top:0"><div class="banner-body">${esc(explain)}</div></div>`);
+
+  blocks.push(`
+    <div class="kpi-grid-5" style="margin-top:0">
+      <div class="kpi"><div class="kpi-label">已写入</div><div class="kpi-val ok">${fmt(j.done)}</div></div>
+      <div class="kpi"><div class="kpi-label">本轮计划</div><div class="kpi-val">${fmt(j.total)}</div></div>
+      <div class="kpi"><div class="kpi-label">跳过缓存</div><div class="kpi-val accent">${skip != null ? fmt(skip) : '—'}</div></div>
+      <div class="kpi"><div class="kpi-label">失败</div><div class="kpi-val err">${fmt(j.failed || 0)}</div></div>
+      <div class="kpi"><div class="kpi-label">字符进度</div><div class="kpi-val" style="font-size:14px">${fmt(j.chars_done || 0)}</div><div class="kpi-sub">共 ${fmt(j.chars_total || 0)}</div></div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-2);margin-bottom:5px"><span>任务进度</span><span class="num">${pct.toFixed(1)}%</span></div>
+      <div class="prog-track" style="height:7px"><div class="prog-fill" style="width:${Math.min(100, pct)}%"></div></div>
+    </div>
+    <div class="proj-meta-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="proj-stat"><span>开始时间</span><b style="font-size:12px">${fmtFullTime(j.created)}</b></div>
+      <div class="proj-stat"><span>结束时间</span><b style="font-size:12px">${j.finished ? fmtFullTime(j.finished) : '未正常结束'}</b></div>
+      <div class="proj-stat"><span>耗时</span><b style="font-size:12px">${j.elapsed != null ? fmtDur(j.elapsed) : '—'}</b></div>
+    </div>
+    <div class="proj-path">
+      <span title="${esc(j.path)}">${esc(j.path || '—')}</span>
+      <button type="button" class="btn btn-ghost btn-sm" style="height:22px;padding:0 6px;font-size:11px" data-copy-jpath="${esc(j.path || '')}">复制</button>
+    </div>`);
+
+  if (meta) {
+    const chips = [
+      meta.provider ? `<span class="badge badge-acc">通道：${esc(meta.provider)}${meta.model ? ' / ' + esc(meta.model) : ''}</span>` : '',
+      meta.scopes?.length ? `<span class="badge">范围：${esc(meta.scopes.join(', '))}</span>` : '',
+      meta.namespaces?.length ? `<span class="badge">模组：${esc(meta.namespaces.join(', '))}</span>` : '',
+      meta.upgrade_from ? `<span class="badge badge-warn">升级重翻：${esc(meta.upgrade_from)}</span>` : '',
+      meta.retranslate ? `<span class="badge badge-warn">强制重翻</span>` : '',
+      meta.limit ? `<span class="badge">限制前 ${meta.limit} 条</span>` : '',
+    ].filter(Boolean).join('');
+    if (chips) blocks.push(`<div class="field" style="margin:0"><label class="fld">本轮任务参数</label><div style="display:flex;gap:6px;flex-wrap:wrap">${chips}</div></div>`);
+  }
+
+  if (sampleKeys.length) {
+    blocks.push(`<div class="field" style="margin:0"><label class="fld">涉及条目示例（前 ${sampleKeys.length} 条）</label><div class="mono" style="font-size:11.5px;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);line-height:1.65">${sampleKeys.map(k => `<div>${esc(k)}</div>`).join('')}</div></div>`);
+  }
+
   if (errs.length) {
-    blocks.push(`<div class="field"><label class="fld">接口 / 运行错误（最多 20 条）</label><div class="console-body" style="height:auto;max-height:180px;background:var(--surface-2);color:var(--err);border:1px solid var(--border);border-radius:8px">${errs.map(e => `<div style="margin-bottom:4px">${esc(e)}</div>`).join('')}</div></div>`);
+    blocks.push(`<div class="field" style="margin:0"><label class="fld">接口 / 运行错误（最多 20 条）</label><div class="console-body" style="height:auto;max-height:160px;background:var(--surface-2);color:var(--err);border:1px solid var(--border);border-radius:8px">${errs.map(e => `<div style="margin-bottom:4px">${esc(e)}</div>`).join('')}</div></div>`);
   }
   if (qaf.length) {
-    blocks.push(`<div class="field"><label class="fld">质检未通过条目（最多 50 条）</label><div class="table-wrap"><table class="dt"><thead><tr><th>Key</th><th>原因</th><th>标记</th></tr></thead><tbody>${qaf.map(x => `<tr><td class="mono">${esc(x.key || x.id)}</td><td>${esc(x.reason || '')}</td><td>${esc((x.flags || []).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div></div>`);
+    blocks.push(`<div class="field" style="margin:0"><label class="fld">质检未通过条目（最多 50 条）</label><div class="table-wrap"><table class="dt"><thead><tr><th>Key</th><th>原因</th><th>标记</th></tr></thead><tbody>${qaf.map(x => `<tr><td class="mono">${esc(x.key || x.id)}</td><td>${esc(x.reason || '')}</td><td>${esc((x.flags || []).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div></div>`);
   }
-  if (!blocks.length) blocks.push('<div class="empty">该任务没有记录详细错误列表（可能为早期记录或仅进程中断）</div>');
+  if (!errs.length && !qaf.length && !meta) {
+    blocks.push('<div class="hint" style="margin:0">注：该任务为早期版本记录，当时未保存通道/范围元数据；新启动的任务会自动记录完整参数与涉及条目示例。</div>');
+  }
+
   $('jobFailBody').innerHTML = blocks.join('');
+  $('jobFailBody').querySelectorAll('[data-copy-jpath]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.copyJpath, '路径已复制')));
+  $('jobFailReviewBtn').onclick = () => { closeJobFailModal(); switchView('review'); if ($('rvProject')) { $('rvProject').value = j.path || ''; STATE.rvOffset = 0; loadReview(); } };
   $('jobFailResumeBtn').onclick = () => { closeJobFailModal(); openProjectInWorkbench(j.path, true); };
   $('jobFailModal').classList.add('show');
 }

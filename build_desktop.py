@@ -16,6 +16,9 @@ ICON_PATH = ASSETS / 'minepack.ico'
 
 
 def make_icon() -> Path:
+    if ICON_PATH.is_file():
+        print(f'[build] using existing icon: {ICON_PATH}')
+        return ICON_PATH
     from PIL import Image, ImageDraw, ImageFont
 
     ASSETS.mkdir(parents=True, exist_ok=True)

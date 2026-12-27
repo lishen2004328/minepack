@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>minepack · 整合包汉化工作台</title>
+<link rel="icon" type="image/png" href="/static/minepack.png">
 <script>
   try {
     const t = localStorage.getItem('mt-theme-v2');
@@ -169,16 +170,11 @@
     margin-bottom: 14px;
   }
   .brand-mark {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    background: linear-gradient(145deg, #4f8ff9, #2563eb);
-    color: #fff;
-    display: grid;
-    place-items: center;
-    font-weight: 700;
-    font-size: 16px;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    width: 34px;
+    height: 34px;
+    border-radius: 0;
+    object-fit: contain;
+    display: block;
     flex-shrink: 0;
   }
   .brand-text { min-width: 0; }
@@ -1232,7 +1228,7 @@
   <!-- ============== Sidebar ============== -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark">译</div>
+      <img class="brand-mark" src="/static/minepack.png" alt="minepack">
       <div class="brand-text">
         <div class="brand-title">minepack</div>
         <div class="brand-sub" id="versionText">v1.3.0</div>

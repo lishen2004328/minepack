@@ -128,11 +128,17 @@ def start_backend(port: int) -> ThreadingHTTPServer:
 
 # ---------------------------------------------------------------- 图标
 def app_icon():
-    """托盘/窗口图标：蓝底圆角 + 白字「译」；字体不可用时退回几何图形。"""
+    """托盘/窗口图标：优先加载个性化 Minecraft 风格 minepack.png，缺失时退回绘制。"""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except Exception:
         return None
+    for candidate in (service.WEB / 'minepack.png', ROOT / 'assets' / 'minepack.png'):
+        if candidate.is_file():
+            try:
+                return Image.open(candidate).convert('RGBA').resize((64, 64), Image.Resampling.LANCZOS)
+            except Exception:
+                continue
     img = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([3, 3, 61, 61], radius=15, fill=(79, 156, 249, 255))

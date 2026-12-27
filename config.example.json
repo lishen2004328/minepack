@@ -1,0 +1,19 @@
+{
+  "provider": "openai",
+  "base_url": "https://api.deepseek.com/v1",
+  "api_key": "sk-你的密钥",
+  "model": "deepseek-chat",
+  "temperature": 0.2,
+  "timeout": 120,
+  "retries": 2,
+  "concurrency": 3,
+  "batch_chars": 3500,
+  "batch_items": 20,
+  "max_output_tokens": 8000,
+  "extra_headers": {},
+  "system_prompt": "",
+  "last_pack": "D:\\我的世界\\.minecraft\\versions\\FTB Continuum 2",
+  "include_embedded_json": false,
+  "pack_name": "整合包汉化补丁",
+  "pack_format": 34
+}

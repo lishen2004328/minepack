@@ -1,0 +1,3017 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minepack · 整合包汉化工作台</title>
+<script>
+  try {
+    const t = localStorage.getItem('mt-theme-v2');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+</script>
+<style>
+  :root {
+    --font-sans: "Inter", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", "Sarasa Mono SC", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+    /* Obsidian Dark — Linear / Vercel inspired */
+    --bg: #090b0f;
+    --bg-subtle: #0d1016;
+    --surface: #11151d;
+    --surface-2: #161b25;
+    --surface-3: #1c222e;
+    --surface-hover: #1e2533;
+    --header-bg: rgba(9, 11, 15, 0.78);
+
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --border-inner: rgba(255, 255, 255, 0.04);
+
+    --text: #f3f5f8;
+    --text-2: #a5b0c2;
+    --text-3: #6c7789;
+    --text-inv: #ffffff;
+
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --accent-border: rgba(59, 130, 246, 0.36);
+
+    --ok: #10b981;
+    --ok-soft: rgba(16, 185, 129, 0.14);
+    --ok-border: rgba(16, 185, 129, 0.32);
+
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --warn-border: rgba(245, 158, 11, 0.32);
+
+    --err: #ef4444;
+    --err-soft: rgba(239, 68, 68, 0.14);
+    --err-border: rgba(239, 68, 68, 0.34);
+
+    --violet: #8b5cf6;
+    --violet-soft: rgba(139, 92, 246, 0.14);
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 var(--border-inner);
+    --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+    --radius-sm: 7px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    --sidebar-w: 224px;
+    --header-h: 58px;
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  [data-theme="light"] {
+    --bg: #f4f6f9;
+    --bg-subtle: #eef1f6;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --surface-3: #f1f5f9;
+    --surface-hover: #e8eef5;
+    --header-bg: rgba(244, 246, 249, 0.84);
+
+    --border: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --border-inner: rgba(255, 255, 255, 0.8);
+
+    --text: #0f172a;
+    --text-2: #475569;
+    --text-3: #7c8aa0;
+    --text-inv: #ffffff;
+
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.10);
+    --accent-border: rgba(37, 99, 235, 0.30);
+
+    --ok: #059669;
+    --ok-soft: rgba(5, 150, 105, 0.10);
+    --ok-border: rgba(5, 150, 105, 0.28);
+
+    --warn: #d97706;
+    --warn-soft: rgba(217, 119, 6, 0.11);
+    --warn-border: rgba(217, 119, 6, 0.30);
+
+    --err: #dc2626;
+    --err-soft: rgba(220, 38, 38, 0.09);
+    --err-border: rgba(220, 38, 38, 0.28);
+
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-lg: 0 24px 56px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font: 13.5px/1.55 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Custom thin scrollbars */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 99px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-3); border: 2px solid transparent; background-clip: padding-box; }
+
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--font-mono); }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hidden { display: none !important; }
+  svg.ico { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  svg.ico-sm { width: 14px; height: 14px; }
+  svg.ico-lg { width: 18px; height: 18px; }
+
+  /* ---------------- App Shell ---------------- */
+  .app {
+    display: grid;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    background: var(--bg-subtle);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px;
+    z-index: 30;
+    user-select: none;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 8px 18px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: linear-gradient(145deg, #4f8ff9, #2563eb);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 16px;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    flex-shrink: 0;
+  }
+  .brand-text { min-width: 0; }
+  .brand-title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
+  .brand-sub { font-size: 11px; color: var(--text-3); font-family: var(--font-mono); }
+
+  .nav-group-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-3);
+    padding: 8px 10px 6px;
+  }
+
+  .nav { display: flex; flex-direction: column; gap: 3px; }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8.5px 10px;
+    border-radius: var(--radius-sm);
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+    width: 100%;
+    transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .nav-item:hover { background: var(--surface-2); color: var(--text); }
+  .nav-item.active {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+  }
+  .nav-item.active svg.ico { color: var(--accent); }
+  .nav-badge {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-3);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+  }
+  .nav-badge.live {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .sidebar-spacer { flex: 1; }
+
+  .db-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 11px 12px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s var(--ease);
+  }
+  .db-card:hover { border-color: var(--border-strong); }
+  .db-card-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-3); margin-bottom: 7px; }
+  .db-card-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .db-card-row b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .sidebar-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 6px 0;
+    border-top: 1px solid var(--border);
+    gap: 6px;
+  }
+  .health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-2);
+    min-width: 0;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-3);
+    flex-shrink: 0;
+  }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dot.err { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+  .dot.run { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  /* Main Area */
+  .main { display: flex; flex-direction: column; min-width: 0; }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    height: var(--header-h);
+    background: var(--header-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 22px;
+    gap: 14px;
+    z-index: 20;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .topbar-title { font-size: 15px; font-weight: 650; letter-spacing: -0.015em; white-space: nowrap; }
+  .topbar-sep { width: 1px; height: 16px; background: var(--border-strong); flex-shrink: 0; }
+  .topbar-sub { font-size: 12.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .context-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+    cursor: pointer;
+    max-width: 220px;
+    transition: border-color 0.14s var(--ease), color 0.14s var(--ease);
+  }
+  .context-chip:hover { border-color: var(--border-strong); color: var(--text); }
+  .context-chip .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+
+  .content {
+    padding: 20px 22px 28px;
+    max-width: 1380px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .view { display: none; animation: viewIn 0.18s var(--ease); }
+  .view.active { display: block; }
+  @keyframes viewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* ---------------- Cards ---------------- */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 16px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .card-title-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .card-title { font-size: 13.5px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+  .card-desc { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+  .step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-strong);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .step-num.done { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .step-num.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+  /* ---------------- Horizontal Pipeline Stepper ---------------- */
+  .stepper {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .step-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: border-color 0.16s var(--ease), background 0.16s var(--ease);
+  }
+  .step-card.is-active { border-color: var(--accent-border); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 75%); }
+  .step-card.is-done { border-color: var(--ok-border); }
+  .step-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .step-card.is-active .step-icon { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .step-card.is-done .step-icon { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .step-meta { min-width: 0; }
+  .step-kicker { font-size: 10.5px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .step-name { font-size: 13px; font-weight: 650; color: var(--text); }
+  .step-status { font-size: 11.5px; color: var(--text-2); }
+
+  /* ---------------- Form Controls ---------------- */
+  label.fld {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    margin: 0 0 6px;
+  }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  .hint { font-size: 11.5px; color: var(--text-3); margin-top: 6px; line-height: 1.5; }
+
+  input[type="text"], input[type="password"], input[type="number"], input:not([type]), select, textarea {
+    width: 100%;
+    height: 36px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    padding: 0 11px;
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease), background 0.14s var(--ease);
+  }
+  textarea {
+    height: auto;
+    min-height: 82px;
+    padding: 9px 11px;
+    resize: vertical;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  input::placeholder, textarea::placeholder { color: var(--text-3); opacity: 0.65; }
+  input:hover, select:hover, textarea:hover { border-color: var(--text-3); }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    background: var(--surface);
+  }
+  select { cursor: pointer; }
+
+  .input-group { position: relative; display: flex; align-items: center; }
+  .input-group input { padding-right: 36px; }
+  .input-eye {
+    position: absolute;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: var(--text-3);
+    border-radius: 5px;
+    cursor: pointer;
+    padding: 0;
+  }
+  .input-eye:hover { color: var(--text); background: var(--surface-3); }
+
+  /* Toggle Switch */
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    cursor: pointer;
+    user-select: none;
+  }
+  .switch-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-2);
+    cursor: pointer;
+    user-select: none;
+  }
+  .switch-meta { min-width: 0; }
+  .switch-label { font-size: 12.5px; font-weight: 500; color: var(--text); }
+  .switch-sub { font-size: 11px; color: var(--text-3); }
+  .switch {
+    position: relative;
+    width: 34px;
+    height: 19px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch-track {
+    position: absolute;
+    inset: 0;
+    background: var(--surface-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-pill);
+    transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
+  }
+  .switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--text-2);
+    transition: transform 0.16s var(--ease), background 0.16s var(--ease);
+  }
+  .switch input:checked + .switch-track {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .switch input:checked + .switch-track::after {
+    transform: translateX(15px);
+    background: #fff;
+  }
+
+  /* ---------------- Buttons ---------------- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.14s var(--ease);
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--text-3); }
+  .btn:active:not(:disabled) { transform: translateY(0.5px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; gap: 5px; }
+  .btn-icon { width: 32px; height: 32px; padding: 0; border-radius: var(--radius-sm); }
+
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--text-inv);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+  .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-2);
+  }
+  .btn-ghost:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: var(--border); }
+
+  .btn-danger {
+    background: var(--err-soft);
+    border-color: var(--err-border);
+    color: var(--err);
+  }
+  .btn-danger:hover:not(:disabled) { background: var(--err); color: #fff; border-color: var(--err); }
+
+  .btn-ok {
+    background: var(--ok-soft);
+    border-color: var(--ok-border);
+    color: var(--ok);
+  }
+
+  /* ---------------- Grids ---------------- */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .workbench-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(270px, 0.85fr); gap: 16px; align-items: start; }
+
+  .path-bar { display: flex; gap: 8px; align-items: center; }
+  .path-bar input { flex: 1; font-family: var(--font-mono); font-size: 12.5px; }
+  .path-options {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .path-toggles { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; }
+
+  /* ---------------- KPI Strip ---------------- */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .kpi-grid-5 {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .kpi-grid-5 .kpi { padding: 10px 10px; }
+  .kpi-grid-5 .kpi-val { font-size: 18px; }
+  .kpi {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 11px 13px;
+  }
+  .kpi-label { font-size: 11px; color: var(--text-3); font-weight: 500; margin-bottom: 4px; display: flex; align-items: center; gap: 5px; }
+  .kpi-val { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .kpi-val.accent { color: var(--accent); }
+  .kpi-val.ok { color: var(--ok); }
+  .kpi-val.warn { color: var(--warn); }
+  .kpi-val.err { color: var(--err); }
+  .kpi-sub { font-size: 10.5px; color: var(--text-3); margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+  /* Segmented Coverage Bar */
+  .seg-wrap { margin-top: 14px; }
+  .seg-head { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-2); margin-bottom: 6px; flex-wrap: wrap; gap: 8px; }
+  .seg-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--text-3); }
+  .seg-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .seg-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .seg-bar {
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-3);
+    overflow: hidden;
+    display: flex;
+    border: 1px solid var(--border);
+  }
+  .seg-bar > div { height: 100%; transition: width 0.4s var(--ease); }
+
+  /* ---------------- Progress Hero ---------------- */
+  .prog-hero {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 10px;
+  }
+  .prog-pct {
+    font-size: 32px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .prog-pct small { font-size: 15px; font-weight: 600; color: var(--text-3); margin-left: 2px; }
+  .prog-meta { text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .prog-track {
+    height: 10px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    position: relative;
+  }
+  .prog-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), #60a5fa, var(--ok));
+    background-size: 200% 100%;
+    border-radius: var(--radius-pill);
+    transition: width 0.35s var(--ease);
+    position: relative;
+  }
+  .prog-fill.running { animation: sheen 2.2s linear infinite; }
+  @keyframes sheen { 0% { background-position: 0% 0%; } 100% { background-position: 200% 0%; } }
+
+  .trans-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  .scope-box {
+    margin-top: 14px;
+    padding: 11px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .scope-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 9px;
+  }
+  .scope-title { font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  .scope-presets { display: flex; gap: 5px; flex-wrap: wrap; }
+  .scope-preset {
+    height: 23px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: all 0.12s var(--ease);
+  }
+  .scope-preset:hover { border-color: var(--accent-border); color: var(--text); }
+  .scope-preset.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .scope-chips { display: flex; gap: 7px; flex-wrap: wrap; }
+  .scope-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.12s var(--ease);
+  }
+  .scope-chip input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .scope-chip.checked { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); }
+  .scope-chip .sc-cnt { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .scope-chip.checked .sc-cnt { color: var(--accent); }
+  .limit-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 0 8px 0 10px;
+    height: 36px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .limit-pill input {
+    width: 68px;
+    height: 24px;
+    border: 0;
+    background: var(--surface-3);
+    padding: 0 6px;
+    font-size: 12px;
+    font-family: var(--font-mono);
+    text-align: right;
+  }
+  .limit-pill input:focus { box-shadow: none; }
+
+  /* ---------------- Badges ---------------- */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .badge-ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .badge-warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .badge-err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
+  .badge-acc { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+  /* ---------------- Console ---------------- */
+  .console-wrap {
+    background: #07090d;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  [data-theme="light"] .console-wrap { background: #0f172a; border-color: #1e293b; }
+  .console-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .seg-tabs { display: inline-flex; background: rgba(255, 255, 255, 0.05); border-radius: 6px; padding: 2px; gap: 2px; }
+  .seg-tab {
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 550;
+    padding: 3px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .seg-tab.active { background: rgba(255, 255, 255, 0.12); color: #f8fafc; }
+  .console-body {
+    height: 250px;
+    overflow: auto;
+    padding: 8px 12px;
+    font-family: var(--font-mono);
+    font-size: 11.8px;
+    line-height: 1.65;
+    color: #cbd5e1;
+  }
+  .log-line {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: 10px;
+    padding: 1px 6px;
+    border-left: 2px solid transparent;
+    border-radius: 2px;
+    word-break: break-all;
+  }
+  .log-line .ts { color: #64748b; user-select: none; font-variant-numeric: tabular-nums; }
+  .log-line.ok { border-left-color: #10b981; color: #a7f3d0; }
+  .log-line.warn { border-left-color: #f59e0b; color: #fde68a; }
+  .log-line.err { border-left-color: #ef4444; color: #fecaca; }
+
+  /* ---------------- Build Output Files ---------------- */
+  .file-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .file-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 10px;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    color: var(--text-2);
+  }
+  .file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-chip button { flex-shrink: 0; }
+
+  /* ---------------- Tables ---------------- */
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding: 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.14s var(--ease);
+  }
+  .filter-pill:hover { color: var(--text); background: var(--surface-hover); }
+  .filter-pill.active {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-sm);
+  }
+  .filter-pill .cnt {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 0 6px;
+    min-width: 20px;
+    height: 18px;
+    line-height: 18px;
+    text-align: center;
+    border-radius: var(--radius-pill);
+    background: var(--surface-3);
+    color: var(--text-3);
+  }
+  .filter-pill.active .cnt {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .table-wrap {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow-x: auto;
+    background: var(--surface);
+  }
+  table.dt { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.dt th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 9px 11px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  table.dt td {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+    vertical-align: middle;
+  }
+  table.dt td.nowrap { white-space: nowrap; }
+  table.dt tr:last-child td { border-bottom: 0; }
+  table.dt tbody tr:hover td { background: var(--surface-2); }
+  table.dt td.strong { color: var(--text); font-weight: 550; }
+  .mini-bar { width: 88px; height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .mini-bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+
+  /* ---------------- Projects Grid ---------------- */
+  .proj-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 14px;
+  }
+  .proj-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+  }
+  .proj-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); }
+  .proj-card.is-resume { border-color: var(--warn-border); }
+  .proj-card.is-running { border-color: var(--accent-border); }
+  .proj-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .proj-name { font-size: 14.5px; font-weight: 650; letter-spacing: -0.015em; color: var(--text); line-height: 1.3; }
+  .proj-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+  .proj-path {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-3);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 5px 8px;
+  }
+  .proj-path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .proj-stat {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 9px;
+  }
+  .proj-stat span { display: block; font-size: 10.5px; color: var(--text-3); }
+  .proj-stat b { display: block; font-size: 14px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .proj-foot-note { font-size: 11.5px; color: var(--text-2); line-height: 1.5; }
+  .proj-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .proj-actions .spacer { flex: 1; }
+  .recent-packs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .recent-label { font-size: 11.5px; color: var(--text-3); margin-right: 2px; }
+  .pack-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.13s var(--ease);
+  }
+  .pack-chip:hover { border-color: var(--accent-border); color: var(--text); background: var(--surface-hover); }
+  .pack-chip.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+  .pack-chip .mini-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+  .pack-chip .mini-dot.warn { background: var(--warn); }
+  .pack-chip .mini-dot.ok { background: var(--ok); }
+  .pack-chip .mini-dot.run { background: var(--accent); }
+
+  /* ---------------- Provider Preset Grid ---------------- */
+  .preset-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .preset-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 12px 13px;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: all 0.14s var(--ease);
+  }
+  .preset-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+  .preset-card.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .preset-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .preset-name { font-size: 13px; font-weight: 650; color: var(--text); }
+  .preset-tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--surface-3); color: var(--text-3); }
+  .preset-card.selected .preset-tag { background: var(--accent); color: #fff; }
+  .preset-desc { font-size: 11px; color: var(--text-3); line-height: 1.4; }
+
+  /* ---------------- Glossary Add Bar ---------------- */
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .toolbar .grow { flex: 1; min-width: 180px; }
+  .add-term-grid { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 8px; align-items: end; }
+
+  /* ---------------- Modal ---------------- */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.58);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 60;
+  }
+  .modal-backdrop.show { display: flex; animation: fadeIn 0.15s ease; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    width: min(720px, 100%);
+    max-height: 82vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .modal-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+  .modal-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; flex: 1; }
+  .modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    gap: 8px;
+  }
+  .dir-cwd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 10px;
+    color: var(--text-2);
+    word-break: break-all;
+  }
+  .dir-list {
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    min-height: 220px;
+    max-height: 44vh;
+    background: var(--bg-subtle);
+  }
+  .dir-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text);
+    transition: background 0.1s;
+  }
+  .dir-row:last-child { border-bottom: 0; }
+  .dir-row:hover { background: var(--surface-hover); }
+  .dir-row svg.ico { color: var(--accent); }
+
+  /* ---------------- Empty State ---------------- */
+  .empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+  .empty svg.ico { width: 28px; height: 28px; margin-bottom: 8px; opacity: 0.5; }
+
+  /* ---------------- Toast Stack ---------------- */
+  .toasts {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 80;
+    pointer-events: none;
+  }
+  .toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    min-width: 220px;
+    max-width: 380px;
+    font-size: 12.5px;
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    animation: toastIn 0.2s var(--ease);
+  }
+  .toast.ok { border-left: 3px solid var(--ok); }
+  .toast.err { border-left: 3px solid var(--err); }
+  .toast.warn { border-left: 3px solid var(--warn); }
+  .toast.info { border-left: 3px solid var(--accent); }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+  /* ---------------- Test Result Banner ---------------- */
+  .banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 12.5px;
+    margin-top: 12px;
+  }
+  .banner.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+  .banner.err { background: var(--err-soft); border-color: var(--err-border); color: var(--err); }
+  .banner.warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .banner-body { color: var(--text); word-break: break-word; }
+
+  /* ---------------- Responsive ---------------- */
+  @media (max-width: 960px) {
+    .workbench-split { grid-template-columns: 1fr; }
+    .kpi-grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar {
+      position: static;
+      height: auto;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      padding: 12px;
+    }
+    .nav { flex-direction: row; flex-wrap: wrap; }
+    .nav-item { width: auto; }
+    .db-card, .nav-group-label, .sidebar-spacer { display: none; }
+    .stepper { grid-template-columns: 1fr; }
+    .grid-2, .grid-3, .add-term-grid { grid-template-columns: 1fr; }
+    .topbar-sub, .topbar-sep, .context-chip.hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ============== Sidebar ============== -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">译</div>
+      <div class="brand-text">
+        <div class="brand-title">minepack</div>
+        <div class="brand-sub" id="versionText">v1.3.0</div>
+      </div>
+    </div>
+
+    <div class="nav-group-label">工作空间</div>
+    <nav class="nav" id="mainNav">
+      <button class="nav-item active" data-view="workbench">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        工作台
+        <span class="nav-badge live hidden" id="navLiveBadge">运行中</span>
+      </button>
+      <button class="nav-item" data-view="projects">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        项目管理
+        <span class="nav-badge" id="navProjectsCount">0</span>
+      </button>
+      <button class="nav-item" data-view="jobs">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        任务记录
+        <span class="nav-badge" id="navJobsCount">0</span>
+      </button>
+      <button class="nav-item" data-view="glossary">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
+        术语表
+        <span class="nav-badge" id="navGlossaryCount">0</span>
+      </button>
+      <button class="nav-item" data-view="settings">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        模型与通道
+      </button>
+    </nav>
+
+    <div class="sidebar-spacer"></div>
+
+    <div class="db-card" onclick="refreshDbStats(true)" title="点击刷新译文仓库统计">
+      <div class="db-card-head">
+        <span>本地译文仓库</span>
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12A9 9 0 0 1 18.4 5.6L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>
+      </div>
+      <div class="db-card-row"><span>库内译文</span><b id="dbTrans">-</b></div>
+      <div class="db-card-row"><span>平均质检</span><b id="dbQa">-</b></div>
+      <div class="db-card-row"><span>待复核</span><b id="dbFlag">-</b></div>
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="health-pill">
+        <span class="dot" id="healthDot"></span>
+        <span class="truncate" id="healthText">连接检测中…</span>
+      </div>
+      <button class="btn btn-ghost btn-icon" id="themeBtn" onclick="toggleTheme()" title="切换明暗主题">
+        <svg class="ico ico-sm" id="themeIcon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ============== Main ============== -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-title" id="topTitle">工作台</div>
+        <div class="topbar-sep"></div>
+        <div class="topbar-sub" id="topSub">扫描整合包、并发翻译并构建可用汉化补丁</div>
+      </div>
+      <div class="topbar-right">
+        <button class="context-chip hide-sm" onclick="switchView('settings')" title="点击切换翻译通道">
+          <span class="chip-dot" id="topProviderDot"></span>
+          <span class="truncate" id="topProvider">DeepSeek</span>
+        </button>
+        <button class="btn btn-sm" onclick="refreshDbStats(true)">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+          查库
+        </button>
+        <button class="btn btn-primary btn-sm" id="topPrimaryBtn" onclick="quickAction()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          开始翻译
+        </button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- ============ View: Workbench ============ -->
+      <section class="view active" id="view-workbench">
+        <!-- Pipeline Stepper -->
+        <div class="stepper">
+          <div class="step-card is-active" id="step1Card">
+            <div class="step-icon"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+            <div class="step-meta">
+              <div class="step-kicker">Step 01</div>
+              <div class="step-name">扫描整合包</div>
+              <div class="step-status" id="step1Status">等待选择实例目录</div>
+            </div>
+          </div>
+          <div class="step-card" id="step2Card">
+            <div class="step-icon"><svg class="ico" viewBox="0 0 24 24"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1"/><path d="m22 22-5-10-5 10M14 18h6"/></svg></div>
+            <div class="step-meta">
+              <div class="step-kicker">Step 02</div>
+              <div class="step-name">执行翻译</div>
+              <div class="step-status" id="step2Status">尚未开始</div>
+            </div>
+          </div>
+          <div class="step-card" id="step3Card">
+            <div class="step-icon"><svg class="ico" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg></div>
+            <div class="step-meta">
+              <div class="step-kicker">Step 03</div>
+              <div class="step-name">生成汉化包</div>
+              <div class="step-status" id="step3Status">等待构建</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 1: Pack Selection & Scan -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="step-num active" id="s1Num">1</span>
+              <div>
+                <h2 class="card-title">选择整合包实例目录</h2>
+                <div class="card-desc">需包含 <span class="mono">mods/</span> 或 <span class="mono">config/ftbquests/</span>；支持 1.21+ 新版 json5 与旧版 snbt 任务书</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="recent-packs hidden" id="recentPacksBar"></div>
+          <div class="path-bar">
+            <input id="path" type="text" placeholder="D:\我的世界\.minecraft\versions\FTB Evolution 2" spellcheck="false">
+            <button class="btn" onclick="openBrowser()">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              浏览…
+            </button>
+            <button class="btn btn-primary" id="btnScan" onclick="doScan()">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              扫描
+            </button>
+          </div>
+
+          <div class="path-options">
+            <div class="path-toggles">
+              <label class="switch-inline">
+                <span class="switch"><input type="checkbox" id="include_embedded" checked><span class="switch-track"></span></span>
+                包含内嵌 JSON 文本组件
+              </label>
+              <label class="switch-inline">
+                <span class="switch"><input type="checkbox" id="retranslate"><span class="switch-track"></span></span>
+                强制重翻（忽略缓存）
+              </label>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="doScan(true)" title="绕过扫描缓存重新解析 jar 与任务书">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12A9 9 0 0 1 18.4 5.6L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>
+              强制重新扫描
+            </button>
+          </div>
+
+          <div id="scanResult"></div>
+        </div>
+
+        <!-- Step 2 & 3 Split -->
+        <div class="workbench-split">
+          <!-- Left: Translation Control & Progress -->
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title-wrap">
+                <span class="step-num" id="s2Num">2</span>
+                <div>
+                  <h2 class="card-title">并发翻译任务</h2>
+                  <div class="card-desc">实时 SSE 推送进度，质检失败自动重试一轮</div>
+                </div>
+              </div>
+              <span class="badge" id="jobStateBadge">空闲</span>
+            </div>
+
+            <div class="prog-hero">
+              <div class="prog-pct" id="s_pct">0.0<small>%</small></div>
+              <div class="prog-meta">
+                <div id="s_speed">— 条/秒 · — 字/秒</div>
+                <div class="hint" style="margin-top:2px" id="s_eta">预估剩余：—</div>
+              </div>
+            </div>
+
+            <div class="prog-track"><div class="prog-fill" id="bar"></div></div>
+
+            <div class="kpi-grid-5">
+              <div class="kpi"><div class="kpi-label">已译条目</div><div class="kpi-val accent" id="s_done">0</div></div>
+              <div class="kpi"><div class="kpi-label">计划条目</div><div class="kpi-val" id="s_total">0</div></div>
+              <div class="kpi"><div class="kpi-label">失败</div><div class="kpi-val err" id="s_fail">0</div></div>
+              <div class="kpi"><div class="kpi-label">已译字符</div><div class="kpi-val" id="s_chars">0</div></div>
+              <div class="kpi"><div class="kpi-label">耗时</div><div class="kpi-val" id="s_time">0s</div></div>
+            </div>
+
+            <div class="scope-box">
+              <div class="scope-head">
+                <span class="scope-title">翻译范围</span>
+                <div class="scope-presets" id="scopePresets">
+                  <button type="button" class="scope-preset active" data-preset="all">全部</button>
+                  <button type="button" class="scope-preset" data-preset="quests">仅任务书</button>
+                  <button type="button" class="scope-preset" data-preset="mods_ui">仅 Mod 界面</button>
+                  <button type="button" class="scope-preset" data-preset="mods_items">仅物品/方块</button>
+                  <button type="button" class="scope-preset" data-preset="mods">仅全部 Mod</button>
+                </div>
+              </div>
+              <div class="scope-chips" id="scopeChips"></div>
+              <div class="hint" id="scopeSummary" style="margin-top:7px">默认翻译全部扫描条目；可勾选拆分后搭配不同通道（例如物品用 Edge、任务书用 DeepSeek）。</div>
+            </div>
+
+            <div class="trans-actions">
+              <button class="btn btn-primary" id="btnTranslate" onclick="startTranslate()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                开始翻译
+              </button>
+              <button class="btn btn-danger" id="btnStop" onclick="stopJob()" disabled>
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+                停止
+              </button>
+              <div class="limit-pill" title="0 表示翻译全部条目，可用于小批量试跑">
+                <span>仅前</span>
+                <input id="limit" type="number" min="0" value="0">
+                <span>条</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Build Output Card -->
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title-wrap">
+                <span class="step-num" id="s3Num">3</span>
+                <div>
+                  <h2 class="card-title">生成汉化包</h2>
+                  <div class="card-desc">导出资源包 zip、KubeJS 与任务书</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="fld" for="pack_name">汉化包名称</label>
+              <input id="pack_name" type="text" value="整合包汉化补丁">
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label class="fld" for="pack_format">pack_format</label>
+                <input id="pack_format" type="number" value="34">
+              </div>
+              <div class="field">
+                <label class="fld" for="out_dir">输出目录</label>
+                <input id="out_dir" type="text" placeholder="自动 output\实例名">
+              </div>
+            </div>
+
+            <label class="switch-row">
+              <div class="switch-meta">
+                <div class="switch-label">直接装回实例</div>
+                <div class="switch-sub">写入 resourcepacks/ 与任务书（自动 .bak 备份）</div>
+              </div>
+              <span class="switch"><input type="checkbox" id="install" checked><span class="switch-track"></span></span>
+            </label>
+            <label class="switch-row">
+              <div class="switch-meta">
+                <div class="switch-label">同步写入 KubeJS</div>
+                <div class="switch-sub">合并写入 kubejs/assets/&lt;ns&gt;/lang/zh_cn.json</div>
+              </div>
+              <span class="switch"><input type="checkbox" id="write_kubejs" checked><span class="switch-track"></span></span>
+            </label>
+
+            <div style="margin-top:12px">
+              <button class="btn btn-primary" style="width:100%" id="btnBuild" onclick="doBuild()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+                生成并构建汉化包
+              </button>
+            </div>
+            <div id="buildResult"></div>
+          </div>
+        </div>
+
+        <!-- Console -->
+        <div class="console-wrap">
+          <div class="console-bar">
+            <div style="display:flex;align-items:center;gap:10px">
+              <span style="font-size:12px;font-weight:600;color:#e2e8f0;display:inline-flex;align-items:center;gap:6px">
+                <svg class="ico ico-sm" style="color:#60a5fa" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                运行控制台
+              </span>
+              <div class="seg-tabs" id="logFilters">
+                <button class="seg-tab active" data-level="all">全部</button>
+                <button class="seg-tab" data-level="ok">成功</button>
+                <button class="seg-tab" data-level="warn">警告</button>
+                <button class="seg-tab" data-level="err">错误</button>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-sm" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:#cbd5e1;height:26px" onclick="copyLogs()">复制日志</button>
+              <button class="btn btn-sm" style="background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.1);color:#cbd5e1;height:26px" onclick="clearLogs()">清空</button>
+            </div>
+          </div>
+          <div class="console-body" id="log"></div>
+        </div>
+      </section>
+
+      <!-- ============ View: Projects ============ -->
+      <section class="view" id="view-projects">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <div>
+                <h2 class="card-title">整合包项目管理</h2>
+                <div class="card-desc">跟踪每个整合包的汉化进度、中断状态与构建产物；重跑时自动跳过已译条目，无缝续传</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="btn btn-sm" onclick="loadProjects(true)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12A9 9 0 0 1 18.4 5.6L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>
+                刷新
+              </button>
+              <button class="btn btn-primary btn-sm" onclick="openBrowser('add_project')">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                添加整合包
+              </button>
+            </div>
+          </div>
+          <div class="kpi-grid" id="projectsSummary" style="margin-top:0"></div>
+        </div>
+        <div id="projectsGridWrap"></div>
+      </section>
+
+      <!-- ============ View: Jobs ============ -->
+      <section class="view" id="view-jobs">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <div>
+                <h2 class="card-title">历史任务记录</h2>
+                <div class="card-desc">来自本地 SQLite <span class="mono">jobs</span> 表，重启后中断任务可续跑</div>
+              </div>
+            </div>
+            <button class="btn btn-sm" onclick="loadJobs()">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12A9 9 0 0 1 18.4 5.6L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>
+              刷新
+            </button>
+          </div>
+          <div class="filter-bar hidden" id="jobsPackFilter"></div>
+          <div id="jobsTableWrap"></div>
+        </div>
+      </section>
+
+      <!-- ============ View: Glossary ============ -->
+      <section class="view" id="view-glossary">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <div>
+                <h2 class="card-title">术语表管理</h2>
+                <div class="card-desc">LLM 质检核对专用译名；Bing / Edge 机器翻译落库前自动整词替换</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span class="badge hidden" id="glossaryDirtyBadge">有未保存修改</span>
+              <button class="btn btn-sm" onclick="openGlossaryJson()">编辑 JSON</button>
+              <button class="btn btn-primary btn-sm" id="btnSaveGlossary" onclick="saveGlossary()">保存术语表</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <input class="grow" id="glossarySearch" type="text" placeholder="搜索英文原词或中文译名…">
+            <button class="btn btn-sm" onclick="loadGlossary(true)">重新加载</button>
+          </div>
+
+          <div class="card" style="background:var(--surface-2);padding:12px 14px;margin-bottom:14px">
+            <div class="add-term-grid">
+              <div>
+                <label class="fld" for="gNewEn">英文原词</label>
+                <input id="gNewEn" type="text" placeholder="例如：Thermal Expansion">
+              </div>
+              <div>
+                <label class="fld" for="gNewZh">中文译名（多个用逗号分隔，首个为首选）</label>
+                <input id="gNewZh" type="text" placeholder="例如：热力膨胀">
+              </div>
+              <button class="btn btn-primary" onclick="addGlossaryTerm()">添加词条</button>
+            </div>
+          </div>
+
+          <div id="glossaryTableWrap"></div>
+        </div>
+      </section>
+
+      <!-- ============ View: Settings ============ -->
+      <section class="view" id="view-settings">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <div>
+                <h2 class="card-title">快捷通道预设</h2>
+                <div class="card-desc">点击卡片自动填入 Base URL 与推荐模型（保存在本地 <span class="mono">data/config.json</span>）</div>
+              </div>
+            </div>
+          </div>
+          <div class="preset-grid" id="presetGrid"></div>
+        </div>
+
+        <div class="workbench-split">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title-wrap">
+                <div>
+                  <h2 class="card-title">连接与并发参数</h2>
+                  <div class="card-desc">API Key 仅保存在本机，界面回显时自动脱敏</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="fld" for="provider">通道协议</label>
+              <select id="provider">
+                <option value="openai">OpenAI 兼容（DeepSeek / 通义 / Kimi / 智谱 / Ollama…）</option>
+                <option value="anthropic">Anthropic Messages</option>
+                <option value="bing">Azure 必应翻译（F0 免费 200 万字符/月）</option>
+                <option value="edge">Edge 翻译（完全免密钥，含备用 IP 兜底）</option>
+                <option value="mock">离线 Mock（不联网，验证全流程）</option>
+              </select>
+            </div>
+
+            <div class="field" id="baseUrlField">
+              <label class="fld" for="base_url">Base URL</label>
+              <input id="base_url" type="text" class="mono" placeholder="https://api.deepseek.com/v1">
+            </div>
+
+            <div class="field" id="apiKeyField">
+              <label class="fld" for="api_key">API Key</label>
+              <div class="input-group">
+                <input id="api_key" type="password" placeholder="sk-…">
+                <button class="input-eye" type="button" onclick="toggleKeyVis()" title="显示/隐藏密钥">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="field" id="modelField">
+              <label class="fld" for="model">模型名称</label>
+              <input id="model" type="text" class="mono" placeholder="deepseek-chat">
+            </div>
+
+            <div class="field hidden" id="bingRow">
+              <label class="fld" for="region">Azure 区域（region，如 eastasia / global）</label>
+              <input id="region" type="text" placeholder="eastasia">
+            </div>
+
+            <div class="field">
+              <label class="fld" for="proxy">HTTP 代理（可选，如 http://127.0.0.1:7890）</label>
+              <input id="proxy" type="text" class="mono" placeholder="留空 = 直连">
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label class="fld" for="concurrency">并发批次</label>
+                <input id="concurrency" type="number" min="1" max="16" value="3">
+              </div>
+              <div class="field">
+                <label class="fld" for="batch_chars">每批字符上限</label>
+                <input id="batch_chars" type="number" min="500" step="500" value="3500">
+              </div>
+              <div class="field">
+                <label class="fld" for="batch_items">每批条数上限</label>
+                <input id="batch_items" type="number" min="1" max="200" value="20">
+              </div>
+              <div class="field">
+                <label class="fld" for="temperature">采样温度</label>
+                <input id="temperature" type="number" min="0" max="1" step="0.1" value="0.2">
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="fld" for="extra_headers">附加请求头（JSON，可空）</label>
+              <textarea id="extra_headers" placeholder='{"HTTP-Referer": "https://example.com"}'></textarea>
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:16px">
+              <button class="btn btn-primary" onclick="saveConfig()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                保存配置
+              </button>
+              <button class="btn" id="btnTest" onclick="testLLM()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                测试连通性
+              </button>
+            </div>
+            <div id="testResult"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title-wrap">
+                <div>
+                  <h2 class="card-title">通道对比与建议</h2>
+                  <div class="card-desc">根据预算与质量要求快速选择</div>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;color:var(--text-2);line-height:1.6">
+              <div style="padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
+                <b style="color:var(--text)">LLM 通道（推荐长文本）</b>
+                <div class="hint" style="margin-top:3px">DeepSeek / 通义 / Kimi / Claude 等理解上下文与模组术语，适合 FTB Quests 长篇任务书；100 万字符用 DeepSeek 约几十元。</div>
+              </div>
+              <div style="padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
+                <b style="color:var(--text)">Azure 必应 / Edge 免密钥</b>
+                <div class="hint" style="margin-top:3px">直译通道，适合批量物品名与方块名；已自动保护 Minecraft 格式码、占位符与 <span class="mono">{image:...}</span> 标签，并走术语表后处理。</div>
+              </div>
+              <div style="padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
+                <b style="color:var(--text)">离线 Mock</b>
+                <div class="hint" style="margin-top:3px">零联网、零费用，建议搭配「仅前 20 条」快速验证扫描、质检与构建打包流程。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ============== Directory Browser Modal ============== -->
+<div class="modal-backdrop" id="dirModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>选择整合包实例目录</h3>
+      <button class="btn btn-ghost btn-icon" onclick="closeBrowser()" title="关闭 (Esc)">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="dir-cwd" id="dircwd"></div>
+      <input id="dirFilter" type="text" placeholder="筛选当前目录下的子文件夹…">
+      <div class="dir-list" id="dirlist"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-sm" onclick="goUp()">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        上一级
+      </button>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost btn-sm" onclick="closeBrowser()">取消</button>
+        <button class="btn btn-primary btn-sm" onclick="pickHere()">选择当前目录</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============== Glossary Raw JSON Modal ============== -->
+<div class="modal-backdrop" id="jsonModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>编辑术语表 JSON</h3>
+      <button class="btn btn-ghost btn-icon" onclick="closeGlossaryJson()">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="hint" style="margin:0">格式：<span class="mono">{"英文词": ["首选译名", "备选译名"]}</span></div>
+      <textarea id="glossaryJsonText" style="min-height:300px;flex:1"></textarea>
+    </div>
+    <div class="modal-foot">
+      <span class="hint" style="margin:0" id="jsonErrText"></span>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost btn-sm" onclick="closeGlossaryJson()">取消</button>
+        <button class="btn btn-primary btn-sm" onclick="applyGlossaryJson()">应用并保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const VIEWS = {
+  workbench: { title: '工作台', sub: '扫描整合包、并发翻译并构建可用汉化补丁' },
+  projects:  { title: '项目管理', sub: '按整合包记录汉化进度，支持中断续传与目录重绑' },
+  jobs:      { title: '任务记录', sub: '查看历史与进行中的翻译任务状态' },
+  glossary:  { title: '术语表', sub: '统一模组专名译法，提升 LLM 质检与直译质量' },
+  settings:  { title: '模型与通道', sub: '管理 LLM / 必应 / Edge 翻译通道与并发参数' },
+};
+
+const PRESETS = [
+  { id: 'deepseek',  name: 'DeepSeek',      tag: '推荐',  provider: 'openai',    base_url: 'https://api.deepseek.com/v1',                        model: 'deepseek-chat',     desc: '性价比极高，中文质量稳定' },
+  { id: 'qwen',      name: '阿里通义千问',   tag: 'LLM',  provider: 'openai',    base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus',         desc: 'DashScope 兼容接口' },
+  { id: 'moonshot',  name: '月之暗面 Kimi',  tag: 'LLM',  provider: 'openai',    base_url: 'https://api.moonshot.cn/v1',                        model: 'moonshot-v1-32k',   desc: '长上下文适合大篇幅任务书' },
+  { id: 'openai',    name: 'OpenAI',        tag: 'LLM',  provider: 'openai',    base_url: 'https://api.openai.com/v1',                         model: 'gpt-4o-mini',       desc: '官方标准接口' },
+  { id: 'anthropic', name: 'Anthropic',     tag: 'LLM',  provider: 'anthropic', base_url: 'https://api.anthropic.com/v1',                      model: 'claude-sonnet-4-5', desc: '文学性与润色表现优秀' },
+  { id: 'ollama',    name: '本地 Ollama',    tag: '本地', provider: 'openai',    base_url: 'http://127.0.0.1:11434/v1',                         model: 'qwen2.5:14b',       desc: '离线部署，隐私安全' },
+  { id: 'bing',      name: 'Azure 必应',     tag: 'F0免费', provider: 'bing',    base_url: 'https://api.cognitive.microsofttranslator.com',     model: '',                  desc: '每月 200 万字符免费额度' },
+  { id: 'edge',      name: 'Edge 免密钥',    tag: '免Key', provider: 'edge',     base_url: '',                                                  model: '',                  desc: '免注册，直连内置备用 IP' },
+  { id: 'mock',      name: '离线 Mock',      tag: '测试', provider: 'mock',      base_url: '',                                                  model: '',                  desc: '不联网，仅验证跑通流程' },
+];
+
+const STATE = {
+  view: 'workbench',
+  curDir: '',
+  curParent: '',
+  dirEntries: [],
+  dirMode: 'pick',
+  relocateRoot: '',
+  scan: null,
+  build: null,
+  runningJobId: null,
+  jobState: 'idle',
+  es: null,
+  logs: [],
+  logFilter: 'all',
+  projects: [],
+  jobs: [],
+  jobPackFilter: 'all',
+  scopes: ['quests_title', 'quests_desc', 'mods_ui', 'mods_items', 'mods_other'],
+  glossary: {},
+  glossaryDirty: false,
+  keySet: false,
+  keyMasked: '',
+};
+
+/* ---------------- Utils ---------------- */
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmt(n) { return n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toLocaleString('zh-CN'); }
+function fmtDur(sec) {
+  const s = Math.max(0, Number(sec || 0));
+  if (s < 60) return s.toFixed(s < 10 ? 1 : 0) + 's';
+  const m = Math.floor(s / 60);
+  const rem = Math.round(s % 60);
+  if (m < 60) return `${m}m ${rem}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+async function api(url, body) {
+  const opt = body !== undefined
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : {};
+  const r = await fetch(url, opt);
+  return await r.json();
+}
+
+function toast(msg, type = 'info') {
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  const icon = type === 'ok'
+    ? '<svg class="ico ico-sm" style="color:var(--ok)" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+    : type === 'err'
+    ? '<svg class="ico ico-sm" style="color:var(--err)" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+    : type === 'warn'
+    ? '<svg class="ico ico-sm" style="color:var(--warn)" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+    : '<svg class="ico ico-sm" style="color:var(--accent)" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>';
+  el.innerHTML = `${icon}<span>${esc(msg)}</span>`;
+  box.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200);
+}
+
+function copyText(text, label = '已复制') {
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast(label, 'ok')).catch(() => fallbackCopy(text, label));
+  } else fallbackCopy(text, label);
+}
+function fallbackCopy(text, label) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); toast(label, 'ok'); } catch (e) { toast('复制失败', 'err'); }
+  ta.remove();
+}
+
+/* ---------------- Theme ---------------- */
+function applyThemeIcon() {
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  $('themeIcon').innerHTML = light
+    ? '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>'
+    : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+}
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('mt-theme-v2', next); } catch (e) {}
+  applyThemeIcon();
+}
+
+/* ---------------- Navigation ---------------- */
+function switchView(name) {
+  if (!VIEWS[name]) return;
+  STATE.view = name;
+  document.querySelectorAll('#mainNav .nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  $('topTitle').textContent = VIEWS[name].title;
+  $('topSub').textContent = VIEWS[name].sub;
+  if (name === 'projects') loadProjects();
+  if (name === 'jobs') loadJobs();
+  if (name === 'glossary' && !Object.keys(STATE.glossary).length) loadGlossary();
+}
+document.querySelectorAll('#mainNav .nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+
+function quickAction() {
+  if (STATE.jobState === 'running') { stopJob(); return; }
+  if (STATE.view !== 'workbench') switchView('workbench');
+  if (!STATE.scan && $('path').value.trim()) { startTranslate(); return; }
+  startTranslate();
+}
+
+/* ---------------- Console Logs ---------------- */
+function log(msg, level = 'info') {
+  const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  STATE.logs.push({ ts, msg: String(msg), level });
+  if (STATE.logs.length > 600) STATE.logs.shift();
+  appendLogDom(STATE.logs[STATE.logs.length - 1]);
+}
+function appendLogDom(item) {
+  if (STATE.logFilter !== 'all' && item.level !== STATE.logFilter) return;
+  const box = $('log');
+  const d = document.createElement('div');
+  d.className = 'log-line ' + (item.level === 'info' ? '' : item.level);
+  d.innerHTML = `<span class="ts">${esc(item.ts)}</span><span>${esc(item.msg)}</span>`;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+  while (box.children.length > 600) box.removeChild(box.firstChild);
+}
+function renderAllLogs() {
+  const box = $('log');
+  box.innerHTML = '';
+  STATE.logs.forEach(appendLogDom);
+  if (!box.children.length) {
+    box.innerHTML = '<div class="log-line"><span class="ts">--:--:--</span><span style="color:#64748b">暂无匹配日志</span></div>';
+  }
+}
+function clearLogs() { STATE.logs = []; renderAllLogs(); }
+function copyLogs() {
+  if (!STATE.logs.length) { toast('没有可复制的日志', 'warn'); return; }
+  copyText(STATE.logs.map(l => `[${l.ts}] ${l.msg}`).join('\n'), '日志已复制到剪贴板');
+}
+document.querySelectorAll('#logFilters .seg-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#logFilters .seg-tab').forEach(x => x.classList.remove('active'));
+    btn.classList.add('active');
+    STATE.logFilter = btn.dataset.level;
+    renderAllLogs();
+  });
+});
+
+/* ---------------- Stepper Sync ---------------- */
+function updateStepper() {
+  const s1 = $('step1Card'), s2 = $('step2Card'), s3 = $('step3Card');
+  [s1, s2, s3].forEach(el => el.classList.remove('is-active', 'is-done'));
+  [$('s1Num'), $('s2Num'), $('s3Num')].forEach(el => el.classList.remove('active', 'done'));
+
+  if (STATE.scan) {
+    s1.classList.add('is-done');
+    $('s1Num').classList.add('done');
+    $('step1Status').textContent = `${fmt(STATE.scan.item_count)} 条待译 · 缓存 ${STATE.scan.cached?.percent ?? 0}%`;
+  } else {
+    s1.classList.add('is-active');
+    $('s1Num').classList.add('active');
+    $('step1Status').textContent = $('path').value.trim() ? '就绪，点击扫描' : '等待选择实例目录';
+  }
+
+  if (STATE.jobState === 'running') {
+    s2.classList.add('is-active');
+    $('s2Num').classList.add('active');
+    $('step2Status').textContent = '正在翻译中…';
+  } else if (STATE.jobState === 'done') {
+    s2.classList.add('is-done');
+    $('s2Num').classList.add('done');
+    $('step2Status').textContent = '已完成';
+  } else if (STATE.jobState === 'error' || STATE.jobState === 'stopped') {
+    s2.classList.add('is-active');
+    $('s2Num').classList.add('active');
+    $('step2Status').textContent = STATE.jobState === 'error' ? '异常中断' : '已停止';
+  } else if (STATE.scan) {
+    s2.classList.add('is-active');
+    $('s2Num').classList.add('active');
+    $('step2Status').textContent = '准备就绪';
+  } else {
+    $('step2Status').textContent = '尚未开始';
+  }
+
+  if (STATE.build) {
+    s3.classList.add('is-done');
+    $('s3Num').classList.add('done');
+    $('step3Status').textContent = `已生成 ${fmt(STATE.build.mods?.keys ?? 0)} 键`;
+  } else if (STATE.jobState === 'done') {
+    s3.classList.add('is-active');
+    $('s3Num').classList.add('active');
+    $('step3Status').textContent = '可立即构建汉化包';
+  } else {
+    $('step3Status').textContent = '等待构建';
+  }
+}
+
+/* ---------------- Presets & Config ---------------- */
+function renderPresets() {
+  const curP = $('provider').value;
+  const curUrl = $('base_url').value.trim();
+  const curModel = $('model').value.trim();
+  $('presetGrid').innerHTML = PRESETS.map(p => {
+    const match = (p.provider === curP) &&
+      (p.provider === 'bing' || p.provider === 'edge' || p.provider === 'mock'
+        ? true
+        : (curUrl && p.base_url && curUrl.startsWith(p.base_url.replace(/\/v1$/, ''))));
+    return `
+      <button type="button" class="preset-card ${match ? 'selected' : ''}" data-preset="${p.id}">
+        <div class="preset-head">
+          <span class="preset-name">${esc(p.name)}</span>
+          <span class="preset-tag">${esc(p.tag)}</span>
+        </div>
+        <div class="preset-desc">${esc(p.desc)}</div>
+      </button>`;
+  }).join('');
+  document.querySelectorAll('.preset-card').forEach(el => {
+    el.addEventListener('click', () => {
+      const p = PRESETS.find(x => x.id === el.dataset.preset);
+      if (!p) return;
+      $('provider').value = p.provider;
+      $('base_url').value = p.base_url;
+      $('model').value = p.model;
+      syncProviderFields();
+      renderPresets();
+      updateTopProviderChip();
+      toast(`已切换到 ${p.name} 预设，请记得保存配置`, 'info');
+    });
+  });
+}
+
+function syncProviderFields() {
+  const p = $('provider').value;
+  $('bingRow').classList.toggle('hidden', p !== 'bing');
+  $('baseUrlField').classList.toggle('hidden', p === 'edge' || p === 'mock');
+  $('apiKeyField').classList.toggle('hidden', p === 'edge' || p === 'mock');
+  $('modelField').classList.toggle('hidden', p === 'bing' || p === 'edge' || p === 'mock');
+  if (p === 'bing') {
+    $('api_key').placeholder = STATE.keySet ? `已保存：${STATE.keyMasked}（留空保持不变）` : 'Azure Translator F0 订阅密钥';
+  } else if (p === 'edge') {
+    $('api_key').placeholder = '免密钥';
+  } else {
+    $('api_key').placeholder = STATE.keySet ? `已保存：${STATE.keyMasked}（留空保持不变）` : 'sk-…（保存在本地 data/config.json）';
+  }
+}
+
+function updateTopProviderChip() {
+  const p = $('provider').value;
+  const m = $('model').value.trim();
+  const labels = { openai: m || 'OpenAI 兼容', anthropic: m || 'Anthropic', bing: 'Azure 必应', edge: 'Edge 免密钥', mock: '离线 Mock' };
+  $('topProvider').textContent = labels[p] || p;
+  $('topProviderDot').style.background = p === 'mock' ? 'var(--warn)' : (p === 'edge' || p === 'bing' ? 'var(--ok)' : 'var(--accent)');
+}
+
+function toggleKeyVis() {
+  const inp = $('api_key');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+async function loadConfig() {
+  const r = await api('/api/config');
+  if (!r.ok) return;
+  const c = r.config;
+  $('provider').value = c.provider || 'openai';
+  $('base_url').value = c.base_url || '';
+  $('model').value = c.model || '';
+  $('concurrency').value = c.concurrency ?? 3;
+  $('batch_chars').value = c.batch_chars ?? 3500;
+  $('batch_items').value = c.batch_items ?? 20;
+  $('temperature').value = c.temperature ?? 0.2;
+  $('region').value = c.region || '';
+  $('proxy').value = c.proxy || '';
+  $('pack_name').value = c.pack_name || '整合包汉化补丁';
+  $('pack_format').value = c.pack_format || 34;
+  $('include_embedded').checked = c.include_embedded_json !== false;
+  STATE.keySet = !!c.api_key_set;
+  STATE.keyMasked = c.api_key || '';
+  if (c.extra_headers && Object.keys(c.extra_headers).length) {
+    $('extra_headers').value = JSON.stringify(c.extra_headers, null, 2);
+  }
+  if (c.last_pack && !$('path').value) $('path').value = c.last_pack;
+  syncProviderFields();
+  renderPresets();
+  updateTopProviderChip();
+  updateStepper();
+}
+
+function readConfig() {
+  let extra = {};
+  const eh = $('extra_headers').value.trim();
+  if (eh) {
+    extra = JSON.parse(eh);
+    if (!extra || typeof extra !== 'object' || Array.isArray(extra)) throw new Error('附加请求头必须是 JSON 对象');
+  }
+  const tempRaw = parseFloat($('temperature').value);
+  return {
+    provider: $('provider').value,
+    base_url: $('base_url').value.trim(),
+    api_key: $('api_key').value.trim(),
+    model: $('model').value.trim(),
+    concurrency: Math.max(1, parseInt($('concurrency').value, 10) || 3),
+    batch_chars: Math.max(500, parseInt($('batch_chars').value, 10) || 3500),
+    batch_items: Math.max(1, parseInt($('batch_items').value, 10) || 20),
+    temperature: Number.isFinite(tempRaw) ? tempRaw : 0.2,
+    region: $('region').value.trim(),
+    proxy: $('proxy').value.trim(),
+    extra_headers: extra,
+    pack_name: $('pack_name').value.trim() || '整合包汉化补丁',
+    pack_format: parseInt($('pack_format').value, 10) || 34,
+    include_embedded_json: $('include_embedded').checked,
+  };
+}
+
+async function saveConfig(silent = false) {
+  let cfg;
+  try { cfg = readConfig(); }
+  catch (e) { toast('配置校验失败：' + e.message, 'err'); return false; }
+  const r = await api('/api/config', { config: cfg });
+  if (r.ok) {
+    STATE.keySet = !!r.config.api_key_set;
+    STATE.keyMasked = r.config.api_key || '';
+    if (STATE.keySet) $('api_key').value = '';
+    syncProviderFields();
+    renderPresets();
+    updateTopProviderChip();
+    if (!silent) { log('配置已保存到 data/config.json', 'ok'); toast('配置已保存', 'ok'); }
+    return true;
+  }
+  log('保存失败：' + r.error, 'err');
+  toast('保存失败：' + r.error, 'err');
+  return false;
+}
+
+async function testLLM() {
+  let cfg;
+  try { cfg = readConfig(); }
+  catch (e) { toast(e.message, 'err'); return; }
+  const btn = $('btnTest');
+  btn.disabled = true;
+  $('testResult').innerHTML = '<div class="banner"><span class="banner-body">正在测试通道连通性…</span></div>';
+  const t0 = performance.now();
+  try {
+    const r = await api('/api/test', { config: cfg });
+    const ms = Math.round(performance.now() - t0);
+    if (r.ok) {
+      $('testResult').innerHTML = `<div class="banner ok"><div class="banner-body"><b>连接可用</b>（${ms} ms · ${esc(r.model || r.provider)}）<div class="hint" style="margin-top:3px">返回：${esc(r.reply || 'OK')}</div></div></div>`;
+      log(`通道测试成功 (${ms} ms)：${r.reply}`, 'ok');
+      toast(`连通成功（${ms} ms）`, 'ok');
+    } else {
+      $('testResult').innerHTML = `<div class="banner err"><div class="banner-body"><b>连接失败</b>（${ms} ms）<div class="hint" style="margin-top:3px">${esc(r.error || '未知错误')}</div></div></div>`;
+      log('通道测试失败：' + r.error, 'err');
+      toast('连接失败，请查看详情', 'err');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('provider').addEventListener('change', () => {
+  const p = $('provider').value;
+  if (p === 'bing') {
+    $('base_url').value = 'https://api.cognitive.microsofttranslator.com';
+    $('model').value = '';
+  } else if (p === 'edge') {
+    $('base_url').value = '';
+    $('model').value = '';
+  } else if (p === 'openai' && !$('base_url').value) {
+    $('base_url').value = 'https://api.deepseek.com/v1';
+    if (!$('model').value) $('model').value = 'deepseek-chat';
+  } else if (p === 'anthropic' && !$('base_url').value) {
+    $('base_url').value = 'https://api.anthropic.com/v1';
+    if (!$('model').value) $('model').value = 'claude-sonnet-4-5';
+  }
+  syncProviderFields();
+  renderPresets();
+  updateTopProviderChip();
+});
+
+/* ---------------- Directory Browser ---------------- */
+async function openBrowser(mode = 'pick', targetRoot = '') {
+  STATE.dirMode = mode;
+  STATE.relocateRoot = targetRoot || '';
+  const start = (mode === 'relocate_project' ? targetRoot : $('path').value.trim()) || 'D:\\';
+  const r = await api('/api/fs/list?path=' + encodeURIComponent(start));
+  if (!r.ok) { toast(r.error, 'err'); return; }
+  STATE.curDir = r.cwd; STATE.curParent = r.parent; STATE.dirEntries = r.dirs || [];
+  $('dirFilter').value = '';
+  renderDirs();
+  $('dirModal').classList.add('show');
+}
+function renderDirs() {
+  $('dircwd').textContent = STATE.curDir;
+  const kw = $('dirFilter').value.trim().toLowerCase();
+  const list = kw ? STATE.dirEntries.filter(d => d.name.toLowerCase().includes(kw)) : STATE.dirEntries;
+  const box = $('dirlist');
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">没有匹配的子目录</div>';
+    return;
+  }
+  box.innerHTML = list.map((d, i) => `
+    <div class="dir-row" data-path="${esc(d.path)}">
+      <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span class="truncate">${esc(d.name)}</span>
+    </div>`).join('');
+  box.querySelectorAll('.dir-row').forEach(el => {
+    el.addEventListener('click', async () => {
+      const rr = await api('/api/fs/list?path=' + encodeURIComponent(el.dataset.path));
+      if (rr.ok) {
+        STATE.curDir = rr.cwd; STATE.curParent = rr.parent; STATE.dirEntries = rr.dirs || [];
+        $('dirFilter').value = '';
+        renderDirs();
+      } else toast(rr.error, 'err');
+    });
+  });
+}
+$('dirFilter').addEventListener('input', renderDirs);
+async function goUp() {
+  if (!STATE.curParent) return;
+  const rr = await api('/api/fs/list?path=' + encodeURIComponent(STATE.curParent));
+  if (rr.ok) { STATE.curDir = rr.cwd; STATE.curParent = rr.parent; STATE.dirEntries = rr.dirs || []; $('dirFilter').value = ''; renderDirs(); }
+}
+async function pickHere() {
+  const chosen = STATE.curDir;
+  const mode = STATE.dirMode;
+  const oldRoot = STATE.relocateRoot;
+  closeBrowser();
+  if (mode === 'add_project') {
+    const r = await api('/api/projects', { action: 'add', path: chosen });
+    if (r.ok) {
+      toast(`已添加项目「${r.project?.name || chosen}」`, 'ok');
+      log(`已登记整合包项目：${chosen}`, 'ok');
+      await loadProjects();
+    } else toast(r.error || '添加失败', 'err');
+    return;
+  }
+  if (mode === 'relocate_project') {
+    const r = await api('/api/projects', { action: 'relocate', old_root: oldRoot, new_root: chosen });
+    if (r.ok) {
+      toast(`已更新项目目录为「${r.project?.name || chosen}」`, 'ok');
+      log(`项目目录已重绑：${oldRoot} -> ${chosen}`, 'ok');
+      await loadProjects();
+    } else toast(r.error || '更新失败', 'err');
+    return;
+  }
+  $('path').value = chosen;
+  updateStepper();
+  renderRecentPacks();
+  toast('已选择目录', 'ok');
+}
+function closeBrowser() { $('dirModal').classList.remove('show'); }
+
+/* ---------------- Scan ---------------- */
+async function doScan(refresh = false) {
+  const path = $('path').value.trim();
+  if (!path) { toast('请先填写整合包实例目录', 'warn'); return; }
+  $('btnScan').disabled = true;
+  $('scanResult').innerHTML = '<div class="banner"><div class="banner-body">正在扫描模组 jar 与任务书文件…</div></div>';
+  log(refresh ? `强制重新扫描：${path}` : `扫描整合包：${path}`);
+  try {
+    const r = await api('/api/scan', { path, include_embedded_json: $('include_embedded').checked, refresh: !!refresh });
+    if (!r.ok) {
+      $('scanResult').innerHTML = `<div class="banner err"><div class="banner-body">${esc(r.error)}</div></div>`;
+      log('扫描失败：' + r.error, 'err');
+      toast('扫描失败', 'err');
+      return;
+    }
+    const s = r.scan;
+    STATE.scan = s;
+    renderScopeControls();
+    const keysTotal = s.mods?.keys_total ?? 0;
+    const keysTodo = s.mods?.keys_todo ?? 0;
+    const keysOfficial = Math.max(0, keysTotal - keysTodo);
+    const cachedPct = s.cached?.percent ?? 0;
+    const cachedCnt = s.cached?.translated ?? 0;
+    const remainCnt = Math.max(0, (s.item_count ?? 0) - cachedCnt);
+
+    const modOffPct = keysTotal ? (100 * keysOfficial / keysTotal) : 0;
+    const totalDen = Math.max(1, keysOfficial + (s.item_count ?? 0));
+    const pOff = (100 * keysOfficial / totalDen).toFixed(1);
+    const pCache = (100 * cachedCnt / totalDen).toFixed(1);
+    const pRem = Math.max(0, 100 - parseFloat(pOff) - parseFloat(pCache)).toFixed(1);
+
+    $('scanResult').innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">模组 JAR</div><div class="kpi-val">${fmt(s.jars ?? 0)}</div></div>
+        <div class="kpi"><div class="kpi-label">已有中文覆盖</div><div class="kpi-val ok">${s.mods?.coverage ?? 0}%</div></div>
+        <div class="kpi"><div class="kpi-label">待翻条目</div><div class="kpi-val accent">${fmt(s.item_count)}</div></div>
+        <div class="kpi"><div class="kpi-label">待翻字符</div><div class="kpi-val">${fmt(s.char_count)}</div></div>
+        <div class="kpi"><div class="kpi-label">任务书待译</div><div class="kpi-val">${fmt(s.quests?.desc_to_translate ?? 0)}</div><div class="kpi-sub">${esc(s.quests?.format || (s.quests?.file ? 'snbt' : '无'))}</div></div>
+        <div class="kpi"><div class="kpi-label">本地缓存命中</div><div class="kpi-val ok">${cachedPct}%</div><div class="kpi-sub">${fmt(cachedCnt)} 条复用</div></div>
+      </div>
+      <div class="seg-wrap">
+        <div class="seg-head">
+          <span>全局汉化覆盖构成</span>
+          <div class="seg-legend">
+            <span><i style="background:var(--ok)"></i>官方/已有中文 ${pOff}%</span>
+            <span><i style="background:var(--accent)"></i>本地缓存复用 ${pCache}%</span>
+            <span><i style="background:var(--surface-3);border:1px solid var(--border-strong)"></i>尚需翻译 ${fmt(remainCnt)} 条 (${pRem}%)</span>
+          </div>
+        </div>
+        <div class="seg-bar">
+          <div style="width:${pOff}%;background:var(--ok)"></div>
+          <div style="width:${pCache}%;background:var(--accent)"></div>
+        </div>
+      </div>
+      ${s.skipped_embedded_json ? `<div class="hint" style="margin-top:8px">另有 ${fmt(s.skipped_embedded_json)} 条内嵌 JSON 组件条目被跳过，可开启上方开关纳入。</div>` : ''}
+    `;
+    log(`扫描完成：${fmt(s.item_count)} 条 / ${fmt(s.char_count)} 字符，jar ${s.jars}，缓存已译 ${cachedPct}%`, 'ok');
+    if (s.warnings?.length) s.warnings.slice(0, 6).forEach(w => log('⚠ ' + w, 'warn'));
+    toast(`扫描完成：${fmt(s.item_count)} 条待译`, 'ok');
+    updateStepper();
+  } finally {
+    $('btnScan').disabled = false;
+  }
+}
+
+/* ---------------- Translate & SSE ---------------- */
+function setJobUiState(state) {
+  STATE.jobState = state;
+  const running = state === 'running';
+  $('btnTranslate').disabled = running;
+  $('btnStop').disabled = !running;
+  $('navLiveBadge').classList.toggle('hidden', !running);
+  $('bar').classList.toggle('running', running);
+
+  const topBtn = $('topPrimaryBtn');
+  if (running) {
+    topBtn.className = 'btn btn-danger btn-sm';
+    topBtn.innerHTML = '<svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg> 停止任务';
+  } else {
+    topBtn.className = 'btn btn-primary btn-sm';
+    topBtn.innerHTML = '<svg class="ico ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg> 开始翻译';
+  }
+
+  const badgeMap = {
+    idle: ['空闲', 'badge'],
+    pending: ['排队中', 'badge badge-acc'],
+    running: ['运行中', 'badge badge-acc'],
+    done: ['已完成', 'badge badge-ok'],
+    stopped: ['已停止', 'badge badge-warn'],
+    error: ['出错', 'badge badge-err'],
+    interrupted: ['已中断', 'badge badge-warn'],
+  };
+  const [label, cls] = badgeMap[state] || [state, 'badge'];
+  $('jobStateBadge').textContent = label;
+  $('jobStateBadge').className = cls;
+  updateStepper();
+}
+
+/* ---------------- Scope Selector ---------------- */
+const SCOPE_LIST = [
+  { id: 'quests_title', label: '任务书 · 标题/章节' },
+  { id: 'quests_desc',  label: '任务书 · 长描述' },
+  { id: 'mods_ui',      label: 'Mod · 界面/提示/配置' },
+  { id: 'mods_items',   label: 'Mod · 物品/方块/实体' },
+  { id: 'mods_other',   label: 'Mod · 书籍/命令/其他' },
+];
+const SCOPE_PRESET_MAP = {
+  all:        ['quests_title', 'quests_desc', 'mods_ui', 'mods_items', 'mods_other'],
+  quests:     ['quests_title', 'quests_desc'],
+  mods_ui:    ['mods_ui'],
+  mods_items: ['mods_items'],
+  mods:       ['mods_ui', 'mods_items', 'mods_other'],
+};
+
+function renderScopeControls() {
+  const chipsEl = $('scopeChips');
+  if (!chipsEl) return;
+  const counts = STATE.scan?.scopes || null;
+  const sel = new Set(STATE.scopes);
+
+  chipsEl.innerHTML = SCOPE_LIST.map(sc => {
+    const checked = sel.has(sc.id);
+    const info = counts?.[sc.id];
+    const badge = info ? `<span class="sc-cnt">${fmt(info.count)}</span>` : '';
+    return `<label class="scope-chip ${checked ? 'checked' : ''}"><input type="checkbox" value="${sc.id}" ${checked ? 'checked' : ''}><span>${esc(sc.label)}</span>${badge}</label>`;
+  }).join('');
+
+  chipsEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const next = new Set(STATE.scopes);
+      if (cb.checked) next.add(cb.value);
+      else next.delete(cb.value);
+      if (!next.size) {
+        cb.checked = true;
+        toast('至少保留一个翻译范围', 'warn');
+        return;
+      }
+      STATE.scopes = SCOPE_LIST.map(x => x.id).filter(id => next.has(id));
+      renderScopeControls();
+    });
+  });
+
+  const sortedSel = [...STATE.scopes].sort().join(',');
+  document.querySelectorAll('#scopePresets .scope-preset').forEach(btn => {
+    const target = [...(SCOPE_PRESET_MAP[btn.dataset.preset] || [])].sort().join(',');
+    btn.classList.toggle('active', sortedSel === target);
+  });
+
+  const sumEl = $('scopeSummary');
+  if (sumEl) {
+    if (counts) {
+      let n = 0, ch = 0;
+      STATE.scopes.forEach(id => {
+        n += counts[id]?.count || 0;
+        ch += counts[id]?.chars || 0;
+      });
+      const isAll = STATE.scopes.length === SCOPE_LIST.length;
+      sumEl.textContent = isAll
+        ? `当前范围：全部（共 ${fmt(n)} 条 · 约 ${fmt(ch)} 字符）`
+        : `当前范围：已选 ${STATE.scopes.length} 类（共 ${fmt(n)} 条 · 约 ${fmt(ch)} 字符）`;
+    } else {
+      sumEl.textContent = STATE.scopes.length === SCOPE_LIST.length
+        ? '默认翻译全部扫描条目；可勾选拆分后搭配不同通道（例如物品用 Edge、任务书用 DeepSeek）。'
+        : `已选范围：${STATE.scopes.map(id => SCOPE_LIST.find(x => x.id === id)?.label || id).join(' + ')}（扫描后显示各范围条数）`;
+    }
+  }
+}
+
+document.querySelectorAll('#scopePresets .scope-preset').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const ids = SCOPE_PRESET_MAP[btn.dataset.preset];
+    if (!ids) return;
+    STATE.scopes = [...ids];
+    renderScopeControls();
+  });
+});
+
+async function startTranslate() {
+  const path = $('path').value.trim();
+  if (!path) { toast('请先填写整合包实例目录', 'warn'); return; }
+  const ok = await saveConfig(true);
+  if (!ok) return;
+  let cfg;
+  try { cfg = readConfig(); } catch (e) { toast(e.message, 'err'); return; }
+
+  const scopes = STATE.scopes.length === SCOPE_LIST.length ? null : [...STATE.scopes];
+  log(scopes ? `正在提交翻译任务（范围：${scopes.join(', ')}）…` : '正在提交翻译任务（全部范围）…');
+  setJobUiState('pending');
+  const r = await api('/api/translate', {
+    path,
+    limit: parseInt($('limit').value, 10) || 0,
+    retranslate: $('retranslate').checked,
+    include_embedded_json: $('include_embedded').checked,
+    scopes,
+    config: cfg,
+  });
+  if (!r.ok) {
+    setJobUiState('error');
+    log('启动失败：' + r.error, 'err');
+    toast('启动失败：' + r.error, 'err');
+    return;
+  }
+  toast('翻译任务已启动', 'ok');
+  watch(r.job.id);
+}
+
+function watch(jid) {
+  if (STATE.es) STATE.es.close();
+  STATE.runningJobId = jid;
+  setJobUiState('running');
+  STATE.es = new EventSource('/api/job/stream?id=' + encodeURIComponent(jid));
+  STATE.es.onmessage = ev => {
+    let d;
+    try { d = JSON.parse(ev.data); } catch (e) { return; }
+    if (d.total !== undefined) updateJobMetrics(d);
+    if (d.type === 'final') {
+      const lv = d.state === 'done' ? 'ok' : (d.state === 'error' ? 'err' : 'warn');
+      log(`任务结束 [${d.state}]：${d.message || ''}`, lv);
+      if (d.result?.errors?.length) d.result.errors.slice(0, 10).forEach(e => log('  ✗ ' + e, 'err'));
+      setJobUiState(d.state);
+      toast(d.state === 'done' ? '翻译任务已完成' : `任务已结束（${d.state}）`, lv);
+      if (STATE.es) { STATE.es.close(); STATE.es = null; }
+      STATE.runningJobId = null;
+      refreshDbStats(false);
+    }
+  };
+  STATE.es.addEventListener('close', () => {
+    if (STATE.jobState === 'running') setJobUiState('idle');
+    if (STATE.es) { STATE.es.close(); STATE.es = null; }
+  });
+  STATE.es.onerror = () => {};
+}
+
+function updateJobMetrics(d) {
+  const pct = Number(d.percent ?? 0);
+  const done = Number(d.done ?? 0);
+  const total = Number(d.total ?? 0);
+  const elapsed = Math.max(0.1, Number(d.elapsed ?? 0));
+  const chars = Number(d.chars_done ?? 0);
+
+  $('s_pct').innerHTML = `${pct.toFixed(1)}<small>%</small>`;
+  $('bar').style.width = Math.min(100, pct) + '%';
+  $('s_done').textContent = fmt(done);
+  $('s_total').textContent = fmt(total);
+  $('s_fail').textContent = fmt(d.failed ?? 0);
+  $('s_chars').textContent = fmt(chars);
+  $('s_time').textContent = fmtDur(elapsed);
+
+  const ips = done / elapsed;
+  const cps = chars / elapsed;
+  $('s_speed').textContent = done > 0 ? `${ips.toFixed(1)} 条/秒 · ${Math.round(cps).toLocaleString('zh-CN')} 字/秒` : '— 条/秒 · — 字/秒';
+  if (d.state === 'running' && ips > 0 && total > done) {
+    $('s_eta').textContent = `预估剩余：${fmtDur((total - done) / ips)}`;
+  } else {
+    $('s_eta').textContent = d.state === 'done' ? '已全部处理完毕' : '预估剩余：—';
+  }
+  if (d.state) setJobUiState(d.state);
+  if (d.type === 'progress') log(`进度 ${fmt(done)}/${fmt(total)}（${pct}%），失败 ${d.failed ?? 0}`);
+}
+
+async function stopJob() {
+  let id = STATE.runningJobId;
+  if (!id) {
+    const r = await api('/api/jobs');
+    const j = r.ok ? (r.jobs || []).find(x => x.state === 'running') : null;
+    id = j?.id;
+  }
+  if (!id) { toast('没有正在运行的任务', 'warn'); return; }
+  await api('/api/job/stop', { id });
+  log('已请求停止任务，正在等待当前批次收尾…', 'warn');
+  toast('已发送停止请求', 'warn');
+}
+
+/* ---------------- Build ---------------- */
+async function doBuild() {
+  const path = $('path').value.trim();
+  if (!path) { toast('请先填写整合包实例目录', 'warn'); return; }
+  $('btnBuild').disabled = true;
+  $('buildResult').innerHTML = '<div class="banner"><div class="banner-body">正在打包资源包、写入 KubeJS 与任务书…</div></div>';
+  log('开始构建汉化包…');
+  try {
+    const r = await api('/api/build', {
+      path,
+      out_dir: $('out_dir').value.trim(),
+      pack_name: $('pack_name').value.trim(),
+      pack_format: parseInt($('pack_format').value, 10) || 34,
+      install: $('install').checked,
+      write_kubejs: $('write_kubejs').checked,
+    });
+    if (!r.ok) {
+      $('buildResult').innerHTML = `<div class="banner err"><div class="banner-body">${esc(r.error)}</div></div>`;
+      log('构建失败：' + r.error, 'err');
+      toast('构建失败', 'err');
+      return;
+    }
+    const rep = r.report;
+    STATE.build = rep;
+    const filesHtml = (rep.files || []).map(f => `
+      <div class="file-chip">
+        <span title="${esc(f)}">${esc(f)}</span>
+        <button class="btn btn-ghost btn-sm" style="height:22px;padding:0 7px;font-size:11px" data-copy="${esc(f)}">复制</button>
+      </div>`).join('');
+    $('buildResult').innerHTML = `
+      <div class="kpi-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px">
+        <div class="kpi"><div class="kpi-label">模组键 / 命名空间</div><div class="kpi-val ok">${fmt(rep.mods?.keys ?? 0)}</div><div class="kpi-sub">${rep.mods?.namespaces ?? 0} 个命名空间</div></div>
+        <div class="kpi"><div class="kpi-label">占待翻量</div><div class="kpi-val accent">${rep.coverage_of_todo ?? 0}%</div><div class="kpi-sub">任务书 ${fmt((rep.quests?.replaced ?? 0) + (rep.quests?.keys ?? 0))}</div></div>
+      </div>
+      <div class="file-list">${filesHtml}</div>`;
+    $('buildResult').querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.copy, '路径已复制')));
+    log(`汉化包构建完成：${fmt(rep.mods?.keys ?? 0)} 个模组键，${(rep.files || []).length} 个产物`, 'ok');
+    toast('汉化包生成成功', 'ok');
+    updateStepper();
+  } finally {
+    $('btnBuild').disabled = false;
+  }
+}
+
+/* ---------------- Projects View ---------------- */
+function fmtDate(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function projBadge(status) {
+  const map = {
+    running: ['运行中', 'badge-acc', 'run'],
+    interrupted: ['已中断 · 可继续', 'badge-warn', 'warn'],
+    stopped: ['已停止 · 可继续', 'badge-warn', 'warn'],
+    error: ['出错 · 可继续', 'badge-err', 'warn'],
+    partial: ['进行中', 'badge-acc', 'warn'],
+    done: ['已完成', 'badge-ok', 'ok'],
+    idle: ['待开始', '', ''],
+  };
+  return map[status] || [status || '未知', '', ''];
+}
+
+function renderRecentPacks() {
+  const bar = $('recentPacksBar');
+  if (!bar) return;
+  const list = STATE.projects || [];
+  if (!list.length) { bar.classList.add('hidden'); return; }
+  const cur = $('path').value.trim().toLowerCase();
+  bar.classList.remove('hidden');
+  bar.innerHTML = '<span class="recent-label">快速切换：</span>' + list.slice(0, 6).map(p => {
+    const [, , dotCls] = projBadge(p.status);
+    const active = cur && cur === String(p.root || '').toLowerCase();
+    return `<button type="button" class="pack-chip ${active ? 'active' : ''}" data-root="${esc(p.root)}" title="${esc(p.root)}"><span class="mini-dot ${dotCls}"></span>${esc(p.name)}</button>`;
+  }).join('');
+  bar.querySelectorAll('.pack-chip').forEach(btn => {
+    btn.addEventListener('click', () => openProjectInWorkbench(btn.dataset.root, false));
+  });
+}
+
+function renderProjects() {
+  const list = STATE.projects || [];
+  $('navProjectsCount').textContent = list.length;
+  const sumEl = $('projectsSummary');
+  const wrap = $('projectsGridWrap');
+
+  const totalItems = list.reduce((a, p) => a + (p.items || 0), 0);
+  const totalTrans = list.reduce((a, p) => a + (p.translated || 0), 0);
+  const resumable = list.filter(p => p.status === 'interrupted' || p.status === 'stopped' || p.status === 'error' || p.status === 'partial').length;
+  const alive = list.filter(p => p.exists).length;
+
+  sumEl.innerHTML = `
+    <div class="kpi"><div class="kpi-label">已记录项目</div><div class="kpi-val">${list.length}</div></div>
+    <div class="kpi"><div class="kpi-label">已译 / 库内条目</div><div class="kpi-val accent">${fmt(totalTrans)}</div><div class="kpi-sub">共 ${fmt(totalItems)} 条</div></div>
+    <div class="kpi"><div class="kpi-label">中断 / 未完成</div><div class="kpi-val ${resumable ? 'warn' : ''}">${resumable}</div></div>
+    <div class="kpi"><div class="kpi-label">本机目录可用</div><div class="kpi-val ok">${alive}</div><div class="kpi-sub">${list.length - alive} 个需重绑路径</div></div>
+  `;
+
+  if (!list.length) {
+    wrap.innerHTML = '<div class="card"><div class="empty">还没有整合包项目记录，点击右上角「添加整合包」或在工作台扫描一次即可自动登记。</div></div>';
+    return;
+  }
+
+  wrap.innerHTML = `<div class="proj-grid">${list.map(p => {
+    const [label, bcls] = projBadge(p.status);
+    const pct = Number(p.progress || 0);
+    const lj = p.last_job;
+    const lb = p.last_build;
+    const isResume = ['interrupted', 'stopped', 'error', 'partial'].includes(p.status);
+    const ljState = lj ? (({ done: '已完成', running: '运行中', interrupted: '已中断', stopped: '已停止', error: '出错', pending: '排队中' })[lj.state] || lj.state) : '';
+    const lastLine = lj
+      ? `上次任务：${esc(ljState)} · ${fmt(lj.done)}/${fmt(lj.total)}${lj.message ? ' · ' + esc(lj.message) : ''}`
+      : '尚未执行过翻译任务';
+    const buildLine = lb
+      ? `上次构建：${esc(lb.finished || '—')} · ${fmt(lb.mod_keys)} 模组键 / ${fmt(lb.quest_keys)} 任务键`
+      : '';
+    return `
+      <div class="proj-card ${p.is_running ? 'is-running' : (isResume ? 'is-resume' : '')}">
+        <div class="proj-head">
+          <div style="min-width:0">
+            <div class="proj-name truncate" title="${esc(p.name)}">${esc(p.name)}</div>
+            <div class="hint" style="margin-top:2px">最近扫描：${fmtDate(p.last_scan)}</div>
+          </div>
+          <div class="proj-badges">
+            <span class="badge ${bcls}">${esc(label)}</span>
+            <span class="badge ${p.exists ? 'badge-ok' : 'badge-warn'}">${p.exists ? '目录可用' : '目录未找到'}</span>
+          </div>
+        </div>
+
+        <div class="proj-path">
+          <span title="${esc(p.root)}">${esc(p.root)}</span>
+          <button class="btn btn-ghost btn-sm" style="height:22px;padding:0 6px;font-size:11px" data-copy-root="${esc(p.root)}">复制</button>
+        </div>
+
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:5px">
+            <span style="color:var(--text-2)">汉化进度</span>
+            <span class="num" style="font-weight:600;color:var(--text)">${pct.toFixed(1)}%（剩 ${fmt(p.remaining)} 条）</span>
+          </div>
+          <div class="prog-track" style="height:7px"><div class="prog-fill ${p.is_running ? 'running' : ''}" style="width:${Math.min(100, pct)}%"></div></div>
+        </div>
+
+        <div class="proj-meta-grid">
+          <div class="proj-stat"><span>库内条目</span><b>${fmt(p.items)}</b></div>
+          <div class="proj-stat"><span>已译</span><b style="color:var(--ok)">${fmt(p.translated)}</b></div>
+          <div class="proj-stat"><span>平均质检</span><b>${p.avg_qa != null ? p.avg_qa : '—'}</b></div>
+          <div class="proj-stat"><span>历史任务</span><b>${fmt(p.jobs_count)}</b></div>
+        </div>
+
+        <div class="proj-foot-note">
+          <div class="truncate" title="${lj ? esc(lj.message || '') : ''}">${lastLine}</div>
+          ${buildLine ? `<div class="hint" style="margin-top:2px">${buildLine}</div>` : ''}
+        </div>
+
+        <div class="proj-actions">
+          ${p.is_running
+            ? `<button class="btn btn-primary btn-sm" data-watch="${esc(p.running_job_id)}">查看进度</button>`
+            : (p.can_resume && p.exists
+                ? `<button class="btn btn-primary btn-sm" data-resume="${esc(p.root)}">${isResume ? '继续翻译' : '开始翻译'}</button>`
+                : `<button class="btn btn-sm" data-open="${esc(p.root)}">打开工作台</button>`)}
+          <button class="btn btn-sm" data-jobs-of="${esc(p.name)}">查看任务</button>
+          <button class="btn btn-ghost btn-sm" data-relocate="${esc(p.root)}">更改路径</button>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" style="color:var(--err)" data-remove="${esc(p.root)}" data-name="${esc(p.name)}">移除</button>
+        </div>
+      </div>`;
+  }).join('')}</div>`;
+
+  wrap.querySelectorAll('[data-copy-root]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.copyRoot, '路径已复制')));
+  wrap.querySelectorAll('[data-watch]').forEach(b => b.addEventListener('click', () => { switchView('workbench'); watch(b.dataset.watch); }));
+  wrap.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openProjectInWorkbench(b.dataset.open, false)));
+  wrap.querySelectorAll('[data-resume]').forEach(b => b.addEventListener('click', () => openProjectInWorkbench(b.dataset.resume, true)));
+  wrap.querySelectorAll('[data-jobs-of]').forEach(b => b.addEventListener('click', () => {
+    STATE.jobPackFilter = b.dataset.jobsOf;
+    switchView('jobs');
+  }));
+  wrap.querySelectorAll('[data-relocate]').forEach(b => b.addEventListener('click', () => openBrowser('relocate_project', b.dataset.relocate)));
+  wrap.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => removeProject(b.dataset.remove, b.dataset.name)));
+}
+
+async function loadProjects(showToast = false) {
+  const r = await api('/api/projects');
+  if (!r.ok) {
+    if (showToast) toast('加载项目失败：' + r.error, 'err');
+    return;
+  }
+  STATE.projects = r.projects || [];
+  renderProjects();
+  renderRecentPacks();
+  if (showToast) toast(`已刷新 ${STATE.projects.length} 个项目`, 'ok');
+}
+
+async function openProjectInWorkbench(root, autoResume = false) {
+  $('path').value = root;
+  $('retranslate').checked = false;
+  switchView('workbench');
+  updateStepper();
+  renderRecentPacks();
+  if (autoResume) {
+    log(`正在从断点继续翻译：${root}（自动跳过已译条目）`, 'info');
+    toast('已切换到项目并从断点续传', 'ok');
+    await startTranslate();
+  } else {
+    toast('已载入项目路径', 'ok');
+  }
+}
+
+async function removeProject(root, name) {
+  if (!confirm(`确定从项目列表中移除「${name}」吗？\n不会删除整合包文件，也不会删除可复用的译文缓存。`)) return;
+  const r = await api('/api/projects', { action: 'delete', root });
+  if (r.ok) {
+    toast(`已移除项目「${name}」`, 'ok');
+    await loadProjects();
+  } else toast(r.error || '移除失败', 'err');
+}
+
+/* ---------------- Jobs View ---------------- */
+function jobPackName(j) {
+  const parts = String(j.path || '').split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : '未命名整合包';
+}
+
+function renderJobsView() {
+  const jobs = STATE.jobs || [];
+  const bar = $('jobsPackFilter');
+  const wrap = $('jobsTableWrap');
+  $('navJobsCount').textContent = jobs.length;
+
+  if (!jobs.length) {
+    bar.classList.add('hidden');
+    wrap.innerHTML = '<div class="empty">暂无历史任务记录</div>';
+    return;
+  }
+
+  const counts = new Map();
+  jobs.forEach(j => {
+    const name = jobPackName(j);
+    counts.set(name, (counts.get(name) || 0) + 1);
+  });
+  if (STATE.jobPackFilter !== 'all' && !counts.has(STATE.jobPackFilter)) {
+    STATE.jobPackFilter = 'all';
+  }
+
+  const packs = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  bar.classList.remove('hidden');
+  bar.innerHTML = [
+    `<button type="button" class="filter-pill ${STATE.jobPackFilter === 'all' ? 'active' : ''}" data-pack="all">全部<span class="cnt">${jobs.length}</span></button>`,
+    ...packs.map(([name, cnt]) =>
+      `<button type="button" class="filter-pill ${STATE.jobPackFilter === name ? 'active' : ''}" data-pack="${esc(name)}" title="${esc(name)}">${esc(name)}<span class="cnt">${cnt}</span></button>`
+    ),
+  ].join('');
+  bar.querySelectorAll('.filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      STATE.jobPackFilter = btn.dataset.pack;
+      renderJobsView();
+    });
+  });
+
+  const filtered = STATE.jobPackFilter === 'all'
+    ? jobs
+    : jobs.filter(j => jobPackName(j) === STATE.jobPackFilter);
+
+  if (!filtered.length) {
+    wrap.innerHTML = '<div class="empty">该整合包暂无任务记录</div>';
+    return;
+  }
+
+  const badgeCls = st => ({ done: 'badge-ok', running: 'badge-acc', error: 'badge-err', stopped: 'badge-warn', interrupted: 'badge-warn' }[st] || '');
+  const stateLabel = st => ({ done: '已完成', running: '运行中', error: '出错', stopped: '已停止', interrupted: '已中断', pending: '排队中' }[st] || st);
+  wrap.innerHTML = `
+    <div class="table-wrap">
+      <table class="dt">
+        <thead><tr><th>任务 ID</th><th>状态</th><th>目标整合包</th><th>进度</th><th>失败</th><th>耗时</th><th>说明</th><th>操作</th></tr></thead>
+        <tbody>
+          ${filtered.map(j => `
+            <tr>
+              <td class="mono nowrap">${esc(j.id)}</td>
+              <td class="nowrap"><span class="badge ${badgeCls(j.state)}">${esc(stateLabel(j.state))}</span></td>
+              <td class="strong truncate" style="max-width:165px" title="${esc(j.path)}">${esc(jobPackName(j))}</td>
+              <td class="num nowrap"><span class="mini-bar" style="width:64px"><i style="width:${Math.min(100, j.percent || 0)}%"></i></span>${fmt(j.done)}/${fmt(j.total)}</td>
+              <td class="num nowrap ${j.failed ? 'err' : ''}">${fmt(j.failed || 0)}</td>
+              <td class="num nowrap">${fmtDur(j.elapsed || 0)}</td>
+              <td class="truncate" style="max-width:150px" title="${esc(j.message)}">${esc(j.message || '—')}</td>
+              <td class="nowrap">${
+                j.state === 'running'
+                  ? `<button class="btn btn-sm" onclick="switchView('workbench');watch('${esc(j.id)}')">订阅</button>`
+                  : (['interrupted', 'stopped', 'error'].includes(j.state) || (j.failed || 0) > 0
+                      ? `<button class="btn btn-sm" data-resume-job="${esc(j.path)}">继续</button>`
+                      : '—')
+              }</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  wrap.querySelectorAll('[data-resume-job]').forEach(btn => {
+    btn.addEventListener('click', () => openProjectInWorkbench(btn.dataset.resumeJob, true));
+  });
+}
+
+async function loadJobs() {
+  const r = await api('/api/jobs');
+  if (!r.ok) { $('jobsTableWrap').innerHTML = `<div class="banner err">${esc(r.error)}</div>`; return; }
+  STATE.jobs = r.jobs || [];
+  renderJobsView();
+}
+
+/* ---------------- Glossary View ---------------- */
+async function loadGlossary(showToast = false) {
+  const r = await api('/api/glossary');
+  if (!r.ok) { toast('读取术语表失败', 'err'); return; }
+  STATE.glossary = r.glossary || {};
+  STATE.glossaryDirty = false;
+  syncGlossaryDirty();
+  renderGlossary();
+  if (showToast) toast('术语表已刷新', 'ok');
+}
+function syncGlossaryDirty() {
+  $('navGlossaryCount').textContent = Object.keys(STATE.glossary).length;
+  $('glossaryDirtyBadge').classList.toggle('hidden', !STATE.glossaryDirty);
+}
+function renderGlossary() {
+  const kw = $('glossarySearch').value.trim().toLowerCase();
+  const entries = Object.entries(STATE.glossary)
+    .filter(([en, zh]) => !kw || en.toLowerCase().includes(kw) || (zh || []).join(',').toLowerCase().includes(kw))
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  if (!entries.length) {
+    $('glossaryTableWrap').innerHTML = '<div class="empty">没有匹配的术语词条</div>';
+    return;
+  }
+  $('glossaryTableWrap').innerHTML = `
+    <div class="table-wrap">
+      <table class="dt">
+        <thead><tr><th style="width:32%">英文原词</th><th>中文译名（首选在最前）</th><th style="width:90px;text-align:right">操作</th></tr></thead>
+        <tbody>
+          ${entries.map(([en, zhs]) => `
+            <tr>
+              <td class="strong mono">${esc(en)}</td>
+              <td><input type="text" value="${esc((zhs || []).join(', '))}" data-term="${esc(en)}" style="height:30px;font-size:12.5px"></td>
+              <td style="text-align:right"><button class="btn btn-ghost btn-sm" style="color:var(--err)" data-del="${esc(en)}">删除</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  $('glossaryTableWrap').querySelectorAll('input[data-term]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const vals = inp.value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+      if (vals.length) { STATE.glossary[inp.dataset.term] = vals; STATE.glossaryDirty = true; syncGlossaryDirty(); }
+    });
+  });
+  $('glossaryTableWrap').querySelectorAll('button[data-del]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      delete STATE.glossary[btn.dataset.del];
+      STATE.glossaryDirty = true;
+      syncGlossaryDirty();
+      renderGlossary();
+    });
+  });
+}
+$('glossarySearch').addEventListener('input', renderGlossary);
+
+function addGlossaryTerm() {
+  const en = $('gNewEn').value.trim();
+  const zhs = $('gNewZh').value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+  if (!en || !zhs.length) { toast('请填写英文原词和至少一个中文译名', 'warn'); return; }
+  STATE.glossary[en] = zhs;
+  $('gNewEn').value = '';
+  $('gNewZh').value = '';
+  STATE.glossaryDirty = true;
+  syncGlossaryDirty();
+  renderGlossary();
+  toast(`已添加「${en}」，记得点击保存`, 'info');
+}
+async function saveGlossary() {
+  const r = await api('/api/glossary', { glossary: STATE.glossary });
+  if (r.ok) {
+    STATE.glossaryDirty = false;
+    syncGlossaryDirty();
+    log(`术语表已保存（共 ${r.count} 条）`, 'ok');
+    toast(`已保存 ${r.count} 条术语`, 'ok');
+  } else toast('保存术语表失败：' + r.error, 'err');
+}
+function openGlossaryJson() {
+  $('glossaryJsonText').value = JSON.stringify(STATE.glossary, null, 2);
+  $('jsonErrText').textContent = '';
+  $('jsonModal').classList.add('show');
+}
+function closeGlossaryJson() { $('jsonModal').classList.remove('show'); }
+async function applyGlossaryJson() {
+  try {
+    const obj = JSON.parse($('glossaryJsonText').value);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('顶层必须是 JSON 对象');
+    const clean = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const arr = Array.isArray(v) ? v : [String(v)];
+      const vals = arr.map(x => String(x).trim()).filter(Boolean);
+      if (k.trim() && vals.length) clean[k.trim()] = vals;
+    }
+    STATE.glossary = clean;
+    closeGlossaryJson();
+    renderGlossary();
+    await saveGlossary();
+  } catch (e) {
+    $('jsonErrText').textContent = 'JSON 格式错误：' + e.message;
+  }
+}
+
+/* ---------------- Health & DB Stats ---------------- */
+async function checkHealth() {
+  try {
+    const r = await api('/api/health');
+    const ok = !!r.ok;
+    $('healthDot').className = 'dot ' + (STATE.jobState === 'running' ? 'run' : (ok ? 'ok' : 'err'));
+    $('healthText').textContent = ok ? '服务在线' : '服务异常';
+    if (r.version) $('versionText').textContent = 'v' + r.version;
+  } catch (e) {
+    $('healthDot').className = 'dot err';
+    $('healthText').textContent = '服务离线';
+  }
+}
+async function refreshDbStats(showToast = false) {
+  const path = $('path').value.trim();
+  const r = await api('/api/stats' + (path ? '?path=' + encodeURIComponent(path) : ''));
+  if (!r.ok) { if (showToast) toast('查询统计失败', 'err'); return; }
+  const s = r.stats || {};
+  $('dbTrans').textContent = fmt(s.translations);
+  $('dbQa').textContent = s.avg_qa != null ? s.avg_qa : '—';
+  $('dbFlag').textContent = fmt(s.flagged ?? 0);
+  if (showToast) {
+    log(`库内条目 ${fmt(s.items)}、译文 ${fmt(s.translations)}、待复核 ${fmt(s.flagged ?? 0)}、平均质检 ${s.avg_qa ?? '—'}`, 'ok');
+    if (s.cache) log(`当前整合包缓存覆盖 ${fmt(s.cache.translated)}/${fmt(s.cache.items)}（${s.cache.percent}%）`);
+    toast('已刷新译文仓库统计', 'ok');
+  }
+}
+
+/* ---------------- Keyboard Shortcuts ---------------- */
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeBrowser();
+    closeGlossaryJson();
+  }
+});
+
+/* ---------------- Boot ---------------- */
+(async function init() {
+  applyThemeIcon();
+  renderScopeControls();
+  log('界面已就绪，等待操作', 'info');
+  await Promise.all([checkHealth(), loadConfig(), loadGlossary(), loadProjects()]);
+  refreshDbStats(false);
+  const jr = await api('/api/jobs');
+  if (jr.ok) {
+    $('navJobsCount').textContent = (jr.jobs || []).length;
+    const running = (jr.jobs || []).find(x => x.state === 'running');
+    if (running) {
+      log(`检测到进行中的任务 ${running.id}，已自动重连进度流`, 'ok');
+      watch(running.id);
+    }
+  }
+  setInterval(checkHealth, 20000);
+})();
+</script>
+</body>
+</html>

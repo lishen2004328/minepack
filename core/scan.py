@@ -1,0 +1,330 @@
+"""扫描整合包实例，产出待翻译条目清单（mods jar 语言文件 + FTB Quests 任务书 + kubejs）。"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import zipfile
+from dataclasses import dataclass, asdict
+from pathlib import Path
+
+from . import qjson5, snbt
+
+LATIN_RE = re.compile(r'[A-Za-z]')
+LANG_IN_JAR = re.compile(r'^assets/([^/]+)/lang/en_us\.json$')
+
+UI_PREFIXES = frozenset({
+    'gui', 'screen', 'menu', 'container', 'button', 'tooltip', 'config',
+    'options', 'key', 'hud', 'jei', 'rei', 'emi', 'jade', 'waila', 'top',
+    'title', 'text', 'message', 'advancement', 'advancements', 'subtitle',
+    'description', 'stat', 'stats', 'narration', 'controls', 'toast',
+})
+
+ITEM_PREFIXES = frozenset({
+    'block', 'item', 'entity', 'biome', 'fluid', 'enchantment', 'effect',
+    'potion', 'itemgroup', 'item_group', 'creative_mode_tab', 'creativetab',
+    'tag', 'trim_material', 'trim_pattern', 'painting', 'sound',
+})
+
+SCOPE_DEFS = (
+    ('quests_title', '任务书 · 标题/章节'),
+    ('quests_desc',  '任务书 · 长描述'),
+    ('mods_ui',      'Mod · 界面/提示/配置'),
+    ('mods_items',   'Mod · 物品/方块/实体'),
+    ('mods_other',   'Mod · 书籍/命令/其他'),
+)
+
+SCOPE_ALIASES = {
+    'quests': ('quests_title', 'quests_desc'),
+    'mods': ('mods_ui', 'mods_items', 'mods_other'),
+}
+ALL_SCOPES = frozenset(k for k, _ in SCOPE_DEFS)
+
+
+def item_scope(it) -> str:
+    src = it['source']
+    key = str(it['key'] or '')
+    if src == 'quests':
+        return 'quests_desc' if key.endswith('.quest_desc') else 'quests_title'
+    prefix = key.split('.', 1)[0].lower()
+    if prefix in UI_PREFIXES:
+        return 'mods_ui'
+    if prefix in ITEM_PREFIXES:
+        return 'mods_items'
+    return 'mods_other'
+
+
+def normalize_scopes(scopes) -> set[str] | None:
+    if not scopes:
+        return None
+    if isinstance(scopes, str):
+        raw = [s.strip().lower() for s in scopes.split(',') if s.strip()]
+    else:
+        raw = [str(s).strip().lower() for s in scopes if str(s).strip()]
+    if not raw or 'all' in raw:
+        return None
+    out: set[str] = set()
+    for s in raw:
+        if s in SCOPE_ALIASES:
+            out.update(SCOPE_ALIASES[s])
+        elif s in ALL_SCOPES:
+            out.add(s)
+    return out or None
+
+
+def filter_items(items, scopes) -> list:
+    allow = normalize_scopes(scopes)
+    if not allow:
+        return list(items)
+    return [it for it in items if item_scope(it) in allow]
+
+
+def scope_counts(items) -> dict[str, dict]:
+    out = {k: {'label': label, 'count': 0, 'chars': 0} for k, label in SCOPE_DEFS}
+    for it in items:
+        sc = item_scope(it)
+        bucket = out[sc]
+        bucket['count'] += 1
+        bucket['chars'] += sum(len(t) for t in it['texts'])
+    return out
+
+
+@dataclass
+class Item:
+    id: str
+    source: str          # mods | quests | kubejs
+    ns: str
+    key: str
+    kind: str            # json | snbt
+    texts: list[str]
+    file: str = ''
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    # 兼容字典式访问，方便下游模块统一用 it['id'] / it['texts']
+    def __getitem__(self, k: str):
+        return getattr(self, k)
+
+    def get(self, k: str, default=None):
+        return getattr(self, k, default)
+
+    def __iter__(self):
+        return iter(asdict(self).items())
+
+
+def item_id(source: str, ns: str, key: str) -> str:
+    return hashlib.sha1(f'{source}|{ns}|{key}'.encode('utf-8')).hexdigest()[:12]
+
+
+def load_lang(text: str) -> dict[str, str]:
+    """优先严格 JSON，失败退回宽松正则（很多模组的 zh_cn.json 带注释/BOM/尾逗号）。"""
+    try:
+        data = json.loads(text)
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
+    except Exception:
+        pass
+    out: dict[str, str] = {}
+    for m in re.finditer(r'"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"', text):
+        k, v = m.group(1), m.group(2)
+        try:
+            k = json.loads('"' + k + '"')
+            v = json.loads('"' + v + '"')
+        except Exception:
+            continue
+        out[k] = v
+    return out
+
+
+def _read_zip_text(zf: zipfile.ZipFile, name: str) -> str:
+    return zf.read(name).decode('utf-8-sig', errors='replace')
+
+
+def scan_pack(root: str, include_embedded_json: bool = False, include_covered: bool = False) -> dict:
+    """扫描整合包。
+
+    include_covered=False（默认，翻译用）：只产出「还缺译文」的条目——jar 自带 zh_cn、
+    已有资源包、kubejs 已经覆盖的键都跳过。
+    include_covered=True（构建用）：连已被覆盖的键也一并产出。因为本工具上一轮装进实例的
+    汉化包/资源包会把所有键标成「已覆盖」，若仍只拿待译清单去 build，mods 会被扫成 0 条，
+    生成的资源包只剩 pack.mcmeta。已覆盖的键不计入 keys_todo。
+    """
+    base = Path(root)
+    if not base.exists():
+        raise FileNotFoundError(f'路径不存在：{root}')
+    mods_dir = base / 'mods'
+    quests_lang = base / 'config' / 'ftbquests' / 'quests' / 'lang'
+    quests_file = quests_lang / 'en_us.snbt'
+    kubejs_lang = base / 'kubejs' / 'assets'
+
+    warnings: list[str] = []
+    items: list[Item] = []
+
+    # ---------- 1. 已覆盖的键（jar 自带 zh_cn + 资源包 + kubejs） ----------
+    covered: dict[str, set[str]] = {}
+    jar_zh: dict[str, set[str]] = {}       # jar 自带的官方 zh_cn：这些键质量最高，不让机翻覆盖
+
+    def add_covered(ns: str, keys):
+        covered.setdefault(ns, set()).update(keys)
+
+    jars = sorted(mods_dir.glob('*.jar')) if mods_dir.exists() else []
+    en_by_ns: dict[str, tuple[dict[str, str], str]] = {}
+    embedded_json_keys = 0
+
+    for jar in jars:
+        try:
+            with zipfile.ZipFile(jar) as zf:
+                names = zf.namelist()
+                for name in names:
+                    m = LANG_IN_JAR.match(name)
+                    if not m:
+                        continue
+                    ns = m.group(1)
+                    try:
+                        en = load_lang(_read_zip_text(zf, name))
+                    except Exception as exc:              # 坏包不影响整体
+                        warnings.append(f'{jar.name}: 读取 en_us 失败（{exc}）')
+                        continue
+                    if en:
+                        en_by_ns.setdefault(ns, (en, f'{jar.name}!{name}'))
+                    zh_name = f'assets/{ns}/lang/zh_cn.json'
+                    if zh_name in names:
+                        zh = load_lang(_read_zip_text(zf, zh_name))
+                        add_covered(ns, zh.keys())
+                        jar_zh.setdefault(ns, set()).update(zh.keys())
+        except zipfile.BadZipFile:
+            warnings.append(f'{jar.name}: 不是有效的 zip')
+
+    # 已有资源包（含官方汉化包与之前生成的补充包）
+    rp_dir = base / 'resourcepacks'
+    resourcepacks: list[str] = []
+    if rp_dir.exists():
+        for rp in sorted(rp_dir.iterdir()):
+            if rp.suffix.lower() != '.zip':
+                continue
+            resourcepacks.append(rp.name)
+            try:
+                with zipfile.ZipFile(rp) as zf:
+                    for name in zf.namelist():
+                        m = re.match(r'^assets/([^/]+)/lang/(zh_cn)\.json$', name)
+                        if m:
+                            add_covered(m.group(1), load_lang(_read_zip_text(zf, name)).keys())
+            except zipfile.BadZipFile:
+                warnings.append(f'{rp.name}: 不是有效的 zip')
+
+    # kubejs 注入的语言文件
+    if kubejs_lang.exists():
+        for f in kubejs_lang.glob('*/lang/zh_cn.json'):
+            add_covered(f.parent.parent.name, load_lang(f.read_text(encoding='utf-8-sig', errors='replace')).keys())
+
+    # ---------- 2. mods 待译条目 ----------
+    mod_keys_total = mod_keys_todo = 0
+    for ns, (en, origin) in sorted(en_by_ns.items()):
+        have = covered.get(ns, set())
+        for key, val in en.items():
+            mod_keys_total += 1
+            if key in have:
+                # 构建：只把「被资源包/kubejs（多半是本工具上一轮产物）覆盖」的键补回来；
+                # jar 自带的官方 zh_cn 不碰，官方译文比机翻好。
+                if not include_covered or key in jar_zh.get(ns, ()):
+                    continue
+                if LATIN_RE.search(val) and not snbt.has_cjk(val):
+                    items.append(Item(item_id('mods', ns, key), 'mods', ns, key, 'json', [val], origin))
+                continue
+            if not LATIN_RE.search(val) or snbt.has_cjk(val):
+                continue
+            mod_keys_todo += 1
+            items.append(Item(item_id('mods', ns, key), 'mods', ns, key, 'json', [val], origin))
+
+    # ---------- 3. FTB Quests 任务书 ----------
+    quest_entries = quest_total = quest_todo = 0
+    quest_desc_total = quest_desc_todo = 0
+    quest_meta = {}
+    quests_dir = quests_lang / 'en_us'          # 1.21+ 的分文件格式
+    if quests_file.exists():
+        text = quests_file.read_text(encoding='utf-8-sig', errors='replace')
+        entries = snbt.parse(text)
+        quest_entries = len(entries)
+        for e in entries:
+            quest_total += 1
+            is_desc = e.key.endswith('.quest_desc')
+            if is_desc:
+                quest_desc_total += 1
+            if not e.pieces:
+                continue
+            joined = ''.join(e.texts)
+            if not LATIN_RE.search(joined) or snbt.has_cjk(joined):
+                continue
+            if snbt.TRANSLATE_REF_RE.match(joined):
+                continue
+            # 内嵌 JSON 文本组件（["The ", {"text":"...","color":"gold"}]）：
+            # 现在支持组件级改写，只替换 text 字段，默认纳入。
+            if e.has_json_piece and not include_embedded_json:
+                embedded_json_keys += 1
+                continue
+            quest_todo += 1
+            if is_desc:
+                quest_desc_todo += 1
+            items.append(Item(item_id('quests', 'ftbquests', e.key), 'quests', 'ftbquests',
+                              e.key, 'snbt', list(e.texts), f'config/ftbquests/quests/lang/en_us.snbt'))
+        quest_meta = {
+            'file': str(quests_file),
+            'format': 'snbt',
+            'entries': quest_entries,
+            'zh_cn_exists': (quests_lang / 'zh_cn.snbt').exists(),
+        }
+    elif quests_dir.is_dir():
+        # 新版：lang/en_us/*.json5 按章节分文件，译文写回 lang/zh_cn/ 同名文件
+        entries = qjson5.collect(quests_dir)
+        seen_keys = set()
+        for e in entries:
+            if e.key in seen_keys:
+                continue
+            seen_keys.add(e.key)
+            quest_entries += 1
+            quest_total += 1
+            is_desc = e.key.endswith('.quest_desc')
+            if is_desc:
+                quest_desc_total += 1
+            quest_todo += 1
+            if is_desc:
+                quest_desc_todo += 1
+            items.append(Item(item_id('quests', 'ftbquests', e.key), 'quests', 'ftbquests',
+                              e.key, 'json5', list(e.texts),
+                              f'config/ftbquests/quests/lang/en_us/{e.rel}'))
+        quest_meta = {
+            'file': str(quests_dir),
+            'format': 'json5',
+            'entries': quest_entries,
+            'zh_cn_exists': (quests_lang / 'zh_cn').is_dir(),
+        }
+    else:
+        warnings.append('未找到 config/ftbquests/quests/lang/en_us.snbt 或 lang/en_us/ 目录（该整合包可能没有任务书）')
+
+    chars = sum(sum(len(t) for t in it.texts) for it in items)
+
+    return {
+        'path': str(base),
+        'jars': len(jars),
+        'namespaces': len(en_by_ns),
+        'resourcepacks': resourcepacks,
+        'mods': {
+            'keys_total': mod_keys_total,
+            'keys_todo': mod_keys_todo,
+            'coverage': round(100 * (mod_keys_total - mod_keys_todo) / mod_keys_total, 1) if mod_keys_total else 0.0,
+        },
+        'quests': {
+            **quest_meta,
+            'entries_to_translate': quest_todo,
+            'desc_to_translate': quest_desc_todo,
+            'desc_total': quest_desc_total,
+        },
+        'items': items,
+        'item_count': len(items),
+        'char_count': chars,
+        'scopes': scope_counts(items),
+        'skipped_embedded_json': embedded_json_keys,
+        'warnings': warnings,
+    }

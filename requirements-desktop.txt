@@ -1,0 +1,8 @@
+# 桌面壳（可选）依赖 —— 引擎部分零第三方依赖，不装这些也能用 python server.py 跑
+# 翻译通道（含 Azure 必应翻译）只用标准库 urllib，不需要额外装包
+# 安装：pip install -r requirements-desktop.txt -i https://mirrors.huaweicloud.com/repository/pypi/simple/
+pywebview>=6.0
+pystray>=0.19
+pillow>=10.0
+# 打包成单文件 exe 时才需要（约 30 MB，不打包不用装）
+# pyinstaller>=6.0

@@ -1741,6 +1741,36 @@
             </div>
           </div>
         </div>
+
+        <!-- MCP Integration Card -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <div>
+                <h2 class="card-title">MCP 服务接入</h2>
+                <div class="card-desc">挂载到 Claude Desktop、Cursor 或 Antigravity，让 Agent 直接扫描、拆分翻译、续传项目与构建汉化包</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span class="badge badge-ok" id="mcpBadge">stdio · 零依赖</span>
+              <button class="btn btn-primary btn-sm" onclick="copyMcpConfig()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                复制 MCP 配置
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="fld">mcpServers 配置（直接粘贴到客户端 MCP 配置文件）</label>
+            <textarea id="mcpConfigBox" readonly style="min-height:142px;background:var(--surface-2);color:var(--text)"></textarea>
+            <div class="hint">与 Web / 桌面版共用本地 <span class="mono">data/config.json</span> 与 <span class="mono">data/translator.db</span>。大整合包建议优先用 Web / 桌面版或 CLI（MCP stdio 会随客户端断开退出，但已落库进度可续传）。</div>
+          </div>
+
+          <div class="field" style="margin-top:16px">
+            <label class="fld" id="mcpToolsTitle">可用 MCP 工具清单</label>
+            <div class="grid-2" id="mcpToolsGrid" style="gap:8px"></div>
+          </div>
+        </div>
       </section>
     </main>
   </div>
@@ -1921,6 +1951,7 @@ function switchView(name) {
   if (name === 'projects') loadProjects();
   if (name === 'jobs') loadJobs();
   if (name === 'glossary' && !Object.keys(STATE.glossary).length) loadGlossary();
+  if (name === 'settings') loadMcpInfo();
 }
 document.querySelectorAll('#mainNav .nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
 
@@ -2952,6 +2983,30 @@ async function applyGlossaryJson() {
   } catch (e) {
     $('jsonErrText').textContent = 'JSON 格式错误：' + e.message;
   }
+}
+
+/* ---------------- MCP Info ---------------- */
+async function loadMcpInfo() {
+  const r = await api('/api/mcp/info');
+  if (!r.ok) {
+    $('mcpConfigBox').value = '// 读取 MCP 信息失败：' + (r.error || '未知错误');
+    return;
+  }
+  const tools = r.tools || [];
+  $('mcpBadge').textContent = `${r.transport || 'stdio'} · ${tools.length} 个工具 · v${r.version || '1.3.0'}`;
+  $('mcpToolsTitle').textContent = `可用 MCP 工具清单（${tools.length}）`;
+  $('mcpConfigBox').value = JSON.stringify(r.config || {}, null, 2);
+  $('mcpToolsGrid').innerHTML = tools.map(t => `
+    <div style="padding:9px 11px;border-radius:var(--radius-sm);background:var(--surface-2);border:1px solid var(--border)">
+      <div class="mono" style="font-size:12px;font-weight:650;color:var(--accent)">${esc(t.name)}</div>
+      <div class="hint" style="margin-top:3px">${esc(t.description)}</div>
+    </div>`).join('');
+}
+
+function copyMcpConfig() {
+  const txt = $('mcpConfigBox')?.value || '';
+  if (!txt) { toast('配置尚未加载', 'warn'); return; }
+  copyText(txt, 'MCP 配置已复制到剪贴板');
 }
 
 /* ---------------- Health & DB Stats ---------------- */

@@ -11,7 +11,7 @@
   }
 }
 
-模型配置与 Web 共用 data/config.json。
+模型配置与 Web 共用 data/config.json，项目/译文/任务共用 data/translator.db。
 """
 from __future__ import annotations
 
@@ -30,12 +30,12 @@ from core.job import drain          # noqa: E402
 TOOLS = [
     {
         'name': 'scan_pack',
-        'description': '扫描 Minecraft 整合包实例目录，返回模组语言键覆盖率、FTB 任务书待译条目数、待翻字符量，以及本地译文缓存已覆盖多少。',
+        'description': '扫描 Minecraft 整合包实例目录，返回模组语言键覆盖率、FTB 任务书待译条目数、按范围拆分统计、待翻字符量，以及本地译文缓存覆盖率。',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'path': {'type': 'string', 'description': '整合包实例根目录，例如 D:\\我的世界\\.minecraft\\versions\\FTB Continuum 2'},
-                'include_embedded_json': {'type': 'boolean', 'description': '是否包含内嵌 JSON 文本组件的任务书条目，默认 false'},
+                'path': {'type': 'string', 'description': '整合包实例根目录'},
+                'include_embedded_json': {'type': 'boolean', 'description': '是否包含内嵌 JSON 文本组件的任务书条目（不传则跟随 data/config.json，默认 true）'},
                 'refresh': {'type': 'boolean', 'description': '忽略缓存重新扫描'},
             },
             'required': ['path'],
@@ -43,14 +43,22 @@ TOOLS = [
     },
     {
         'name': 'translate_pack',
-        'description': '启动整合包一键翻译（后台任务），返回 job_id。已译条目自动跳过，质检不过的会单独重试一轮。',
+        'description': '启动整合包翻译（后台任务），返回 job_id。支持按 scope 拆分翻译范围；已译条目自动跳过，支持中断续传。',
         'inputSchema': {
             'type': 'object',
             'properties': {
                 'path': {'type': 'string', 'description': '整合包实例根目录'},
                 'limit': {'type': 'integer', 'description': '只翻前 N 条（试水用），0 表示全部'},
                 'retranslate': {'type': 'boolean', 'description': '忽略已有译文强制重翻'},
-                'config': {'type': 'object', 'description': '临时覆盖模型配置：provider/base_url/api_key/model/concurrency/batch_chars 等'},
+                'include_embedded_json': {'type': 'boolean', 'description': '是否包含内嵌 JSON 文本组件的任务书条目'},
+                'scopes': {
+                    'description': '可选翻译范围（数组或逗号分隔字符串）：quests, mods, quests_title, quests_desc, mods_ui, mods_items, mods_other',
+                    'oneOf': [
+                        {'type': 'array', 'items': {'type': 'string'}},
+                        {'type': 'string'},
+                    ],
+                },
+                'config': {'type': 'object', 'description': '临时覆盖模型配置：provider/base_url/api_key/model/region/proxy/concurrency/batch_chars/batch_items 等'},
             },
             'required': ['path'],
         },
@@ -73,8 +81,17 @@ TOOLS = [
         },
     },
     {
+        'name': 'stop_job',
+        'description': '停止指定运行中的翻译任务（立即取消未启动批次，已完成进度已落库可续传）。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {'job_id': {'type': 'string'}},
+            'required': ['job_id'],
+        },
+    },
+    {
         'name': 'build_pack',
-        'description': '用缓存译文生成汉化资源包 zip、注入 kubejs/assets、回填 FTB 任务书 zh_cn.snbt，返回覆盖率报告。',
+        'description': '用缓存译文生成汉化资源包 zip、注入 kubejs/assets、回填 FTB 任务书（snbt 或 1.21+ json5），返回覆盖率报告。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -89,20 +106,60 @@ TOOLS = [
         },
     },
     {
+        'name': 'list_projects',
+        'description': '列出已登记的整合包项目及其汉化进度、中断状态、历史任务数与上次构建信息。',
+        'inputSchema': {'type': 'object', 'properties': {}},
+    },
+    {
+        'name': 'add_project',
+        'description': '登记一个新的整合包实例目录到项目管理列表。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'path': {'type': 'string', 'description': '整合包实例根目录'},
+                'name': {'type': 'string', 'description': '可选项目显示名'},
+            },
+            'required': ['path'],
+        },
+    },
+    {
+        'name': 'relocate_project',
+        'description': '将已记录的项目重绑到新的本机目录，保留条目、译文和历史任务关联。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'old_root': {'type': 'string', 'description': '原项目路径'},
+                'new_root': {'type': 'string', 'description': '新的本机目录路径'},
+            },
+            'required': ['old_root', 'new_root'],
+        },
+    },
+    {
+        'name': 'delete_project',
+        'description': '从项目管理列表中移除一条记录（不会删除整合包文件或可复用的译文缓存）。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {'root': {'type': 'string', 'description': '项目根路径'}},
+            'required': ['root'],
+        },
+    },
+    {
         'name': 'get_stats',
         'description': '查看数据库统计：条目数、译文数、按来源分布、平均质检分、需复核条数，以及某整合包的缓存覆盖率。',
         'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}}},
     },
     {
         'name': 'set_model',
-        'description': '设置翻译模型通道（OpenAI 兼容 / Anthropic / mock），写入 data/config.json 并可选实测连通。',
+        'description': '设置翻译模型通道（openai / anthropic / bing / edge / mock），写入 data/config.json 并可选实测连通。',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'provider': {'type': 'string', 'enum': ['openai', 'anthropic', 'mock']},
+                'provider': {'type': 'string', 'enum': ['openai', 'anthropic', 'bing', 'edge', 'mock']},
                 'base_url': {'type': 'string'},
                 'api_key': {'type': 'string'},
                 'model': {'type': 'string'},
+                'region': {'type': 'string', 'description': 'Azure 必应翻译区域，如 eastasia / global'},
+                'proxy': {'type': 'string', 'description': 'HTTP 代理，如 http://127.0.0.1:7890'},
                 'concurrency': {'type': 'integer'},
                 'batch_chars': {'type': 'integer'},
                 'batch_items': {'type': 'integer'},
@@ -112,8 +169,13 @@ TOOLS = [
         },
     },
     {
+        'name': 'get_glossary',
+        'description': '读取当前术语表（英文 → 中文译名列表）。',
+        'inputSchema': {'type': 'object', 'properties': {}},
+    },
+    {
         'name': 'set_glossary',
-        'description': '设置术语表（英文 → 允许的中文译名列表），翻译后质检会提示未命中术语的条目。',
+        'description': '设置术语表（英文 → 允许的中文译名列表），LLM 质检会提示未命中术语的条目，必应/Edge 通道落库前自动整词替换。',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -135,15 +197,23 @@ def call_tool(name: str, args: dict) -> dict:
         path = args.get('path', '')
         if not Path(path).is_dir():
             return text_result({'error': f'目录不存在: {path}'}, True)
-        return text_result(service.scan_summary(path, bool(args.get('include_embedded_json')),
+        inc = args.get('include_embedded_json')
+        return text_result(service.scan_summary(path, inc if inc is None else bool(inc),
                                                 bool(args.get('refresh'))))
 
     if name == 'translate_pack':
         path = args.get('path', '')
         if not Path(path).is_dir():
             return text_result({'error': f'目录不存在: {path}'}, True)
-        snap = service.translate(path, int(args.get('limit') or 0),
-                                 bool(args.get('retranslate')), args.get('config'))
+        inc = args.get('include_embedded_json')
+        snap = service.translate(
+            path,
+            int(args.get('limit') or 0),
+            bool(args.get('retranslate')),
+            args.get('config'),
+            inc if inc is None else bool(inc),
+            args.get('scopes'),
+        )
         return text_result(snap)
 
     if name == 'job_status':
@@ -164,6 +234,14 @@ def call_tool(name: str, args: dict) -> dict:
         snap['still_running'] = job.state in ('pending', 'running')
         return text_result(snap)
 
+    if name == 'stop_job':
+        jid = args.get('job_id', '')
+        job = service.manager().get(jid)
+        if not job:
+            return text_result({'error': '任务不存在'}, True)
+        job.cancel.set()
+        return text_result({'ok': True, 'job_id': jid, 'message': '已请求停止，进度已保存'})
+
     if name == 'build_pack':
         path = args.get('path', '')
         if not Path(path).is_dir():
@@ -177,17 +255,33 @@ def call_tool(name: str, args: dict) -> dict:
             write_kubejs=bool(args.get('write_kubejs', True)))
         return text_result(rep)
 
+    if name == 'list_projects':
+        return text_result({'projects': service.list_projects()})
+
+    if name == 'add_project':
+        return text_result({'ok': True, 'project': service.add_project(args.get('path', ''), args.get('name', ''))})
+
+    if name == 'relocate_project':
+        return text_result({'ok': True, 'project': service.relocate_project(args.get('old_root', ''), args.get('new_root', ''))})
+
+    if name == 'delete_project':
+        return text_result({'ok': True, 'removed': service.delete_project(args.get('root', ''))})
+
     if name == 'get_stats':
         return text_result(service.stats(args.get('path') or None))
 
     if name == 'set_model':
         patch = {k: args[k] for k in ('provider', 'base_url', 'api_key', 'model',
+                                      'region', 'proxy',
                                       'concurrency', 'batch_chars', 'batch_items') if args.get(k) is not None}
         cfg = service.save_config(service.merge_config(patch))
         out = service.public_config(cfg)
         if args.get('test'):
             out['test'] = service.test_llm(None)
         return text_result(out)
+
+    if name == 'get_glossary':
+        return text_result({'glossary': service.glossary().map})
 
     if name == 'set_glossary':
         service.GLOSSARY_PATH.write_text(
@@ -244,4 +338,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

@@ -100,6 +100,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.list_dir(arg('path') or str(Path.home()))
             if u.path == '/api/glossary':
                 return self.json({'ok': True, 'glossary': service.glossary().map})
+            if u.path == '/api/mcp/info':
+                import mcp_server
+                script = str(service.ROOT / 'mcp_server.py')
+                py = sys.executable
+                if getattr(sys, 'frozen', False):
+                    py = 'python'
+                    script = str(service.BASE / 'mcp_server.py')
+                cfg = {
+                    'mcpServers': {
+                        'minepack': {
+                            'command': py,
+                            'args': [script],
+                        }
+                    }
+                }
+                return self.json({
+                    'ok': True,
+                    'version': '1.3.0',
+                    'transport': 'stdio',
+                    'command': py,
+                    'script': script,
+                    'config': cfg,
+                    'tools': [{'name': t['name'], 'description': t['description']} for t in mcp_server.TOOLS],
+                })
             return self.err('未找到', 404)
         except Exception:
             return self.err(traceback.format_exc(limit=4), 500)

@@ -214,7 +214,8 @@ _FTB_TAG = r'\{@[A-Za-z_]+[^{}\n]*\}|\{[A-Za-z_]+\\?:[^{}\n]*\}'
 _PATCHOULI_MACRO = r'\$\([^)\n]{0,80}\)'
 _ITEM_TAG = r'<(?:item|block|fluid|entity|tag):[^>\n]{1,100}>'
 _MDX_TAG = r'</?[A-Za-z][A-Za-z0-9_]*(?:\s+[^>\n]*?)?/?>'
-_MD_URL = r'(?<=\]\()https?://[^)\s]+'
+_MD_IMG = r'!\[[^\]\n]{0,80}\]\([^)\n]{1,200}\)'
+_MD_URL = r'(?<=\]\()[^)\s]+'
 MC_FMT_RE = re.compile(
     r'\\n'
     r'|\\[&§ ]'                       # FTB Quests 的转义写法：\& 表示字面 &，\ 表示空格
@@ -224,6 +225,7 @@ MC_FMT_RE = re.compile(
     r'|' + _PATCHOULI_MACRO +
     r'|' + _ITEM_TAG +
     r'|' + _MDX_TAG +
+    r'|' + _MD_IMG +
     r'|' + _MD_URL +
     r'|' + _FTB_TAG)
 _FMT_SLOT_RE = re.compile(r'\[{2,}\s*(\d+)\s*\]*|\[\s*(\d+)\s*\]{2,}')   # 兼容翻译服务增删方括号（[[[1]] / [[1] / [1]] / [[1]]]），彻底杜绝残留孤立 [ 或 ]

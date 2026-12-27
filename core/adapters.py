@@ -334,7 +334,7 @@ import io
 import zipfile
 
 _JAR_PATCHOULI_RE = re.compile(r'^assets/([^/]+)/patchouli_books/([^/]+)/en_us/(.+\.json)$')
-_JAR_GUIDE_RE = re.compile(r'^assets/([^/]+)/(?:ae2guide|guideme_guides)/(.+\.md)$')
+_JAR_GUIDE_RE = re.compile(r'^assets/([^/]+)/(ae2guide|guides|guideme_guides)/(.+\.md)$')
 _NESTED_JAR_RE = re.compile(r'^META-INF/(?:jarjar|jars)/.+\.jar$', re.IGNORECASE)
 _KJS_LANG_RE = re.compile(
     r"""event\.(?:add|renameItem|renameBlock)\(\s*['"]([^'"]+)['"]\s*,\s*['"]((?:[^'"\\]|\\.)+)['"]\s*\)"""
@@ -343,10 +343,14 @@ _KJS_LANG_RE = re.compile(
 
 def _scan_jar_docs_archive(zf: zipfile.ZipFile, label: str, items: list[dict], stats: dict, depth: int = 0) -> None:
     names = zf.namelist()
+    name_set = set(names)
     for name in names:
         mp = _JAR_PATCHOULI_RE.match(name)
         if mp:
             ns, book, rel = mp.groups()
+            # JAR 自带官方 zh_cn 手册则跳过，保留官方译文
+            if f'assets/{ns}/patchouli_books/{book}/zh_cn/{rel}' in name_set:
+                continue
             book_id = f'{ns}:{book}'
             try:
                 data = json.loads(zf.read(name).decode('utf-8-sig', errors='replace'))
@@ -369,14 +373,28 @@ def _scan_jar_docs_archive(zf: zipfile.ZipFile, label: str, items: list[dict], s
             continue
         mg = _JAR_GUIDE_RE.match(name)
         if mg:
-            ns, rel = mg.groups()
+            ns, folder, rel = mg.groups()
             if _is_localized_guide_rel(rel):
+                continue
+            target_rel = _guide_target_rel(Path(folder), Path(rel), '_zh_cn').as_posix()
+            if f'assets/{ns}/{folder}/{target_rel}' in name_set:
                 continue
             try:
                 text = zf.read(name).decode('utf-8-sig', errors='replace')
             except Exception:
                 continue
             stats['md_files'] += 1
+            for ln, _, _, title_txt in _split_md_frontmatter_titles(text):
+                key = f'{ns}|{rel}#FM{ln + 1}'
+                items.append({
+                    'id': _item_id('guide', ns, key),
+                    'source': 'guide',
+                    'ns': ns,
+                    'key': key,
+                    'kind': 'md',
+                    'texts': [title_txt],
+                    'file': f'{label}!{name}',
+                })
             for ln, line in _split_md_lines(text):
                 key = f'{ns}|{rel}#L{ln + 1}'
                 items.append({
@@ -400,6 +418,162 @@ def _scan_jar_docs_archive(zf: zipfile.ZipFile, label: str, items: list[dict], s
                 _scan_jar_docs_archive(inner, f'{label}!{name}', items, stats, depth + 1)
         except Exception:
             continue
+
+
+def _build_jar_docs_archive(
+    zf: zipfile.ZipFile,
+    root: Path,
+    translations: dict[str, list[str]],
+    out_dir: Path,
+    install: bool,
+    lang: str,
+    locale: str,
+    on_before_write,
+    stats: dict,
+    written_targets: set[str],
+    depth: int = 0,
+) -> None:
+    names = zf.namelist()
+    name_set = set(names)
+    for name in names:
+        mp = _JAR_PATCHOULI_RE.match(name)
+        if mp:
+            ns, book, rel = mp.groups()
+            if f'assets/{ns}/patchouli_books/{book}/{lang}/{rel}' in name_set:
+                continue
+            target = root / 'kubejs' / 'assets' / ns / 'patchouli_books' / book / lang / rel
+            tkey = str(target).lower()
+            if tkey in written_targets:
+                continue
+            # 尊重实例已有的松散 kubejs 手册覆盖
+            en_override = root / 'kubejs' / 'assets' / ns / 'patchouli_books' / book / 'en_us' / rel
+            if en_override.is_file():
+                continue
+            try:
+                data = json.loads(zf.read(name).decode('utf-8-sig', errors='replace'))
+            except Exception:
+                continue
+            book_id = f'{ns}:{book}'
+            pairs: list[tuple[str, str]] = []
+            _walk_patchouli(data, '', pairs)
+            trs: dict[str, str] = {}
+            for field_path, _ in pairs:
+                key = f'{book_id}|{rel}|{field_path}'
+                iid = _item_id('patchouli', book_id, key)
+                tr = translations.get(iid)
+                if tr and tr[0].strip():
+                    trs[field_path] = tr[0]
+            if not trs:
+                continue
+            stats['patchouli_replaced'] += _apply_patchouli(data, '', trs)
+            txt = json.dumps(data, ensure_ascii=False, indent=2)
+            dest = out_dir / 'jar_patchouli_zh_cn' / f'{ns}_{book}' / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(txt, encoding='utf-8')
+            if install:
+                if on_before_write:
+                    on_before_write(target)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(txt, encoding='utf-8')
+            written_targets.add(tkey)
+            stats['patchouli_files'] += 1
+            continue
+
+        mg = _JAR_GUIDE_RE.match(name)
+        if mg:
+            ns, folder, rel = mg.groups()
+            if _is_localized_guide_rel(rel):
+                continue
+            target_rel = _guide_target_rel(Path(folder), Path(rel), locale)
+            if f'assets/{ns}/{folder}/{target_rel.as_posix()}' in name_set:
+                continue
+            en_override = root / 'kubejs' / 'assets' / ns / folder / rel
+            if en_override.is_file():
+                continue
+            target = root / 'kubejs' / 'assets' / ns / folder / target_rel
+            tkey = str(target).lower()
+            if tkey in written_targets:
+                continue
+            try:
+                text = zf.read(name).decode('utf-8-sig', errors='replace')
+            except Exception:
+                continue
+            lines = text.splitlines()
+            changed = 0
+            for ln, prefix, quote, _ in _split_md_frontmatter_titles(text):
+                key = f'{ns}|{rel}#FM{ln + 1}'
+                iid = _item_id('guide', ns, key)
+                tr = translations.get(iid)
+                if tr and tr[0].strip():
+                    val = tr[0].strip().replace('\n', ' ')
+                    q = quote or ('"' if ':' in val else '')
+                    if q == '"':
+                        val = val.replace('"', '\\"')
+                    lines[ln] = f'{prefix}{q}{val}{q}'
+                    changed += 1
+            for ln, _ in _split_md_lines(text):
+                key = f'{ns}|{rel}#L{ln + 1}'
+                iid = _item_id('guide', ns, key)
+                tr = translations.get(iid)
+                if tr and tr[0].strip():
+                    lines[ln] = tr[0]
+                    changed += 1
+            if not changed:
+                continue
+            stats['guide_replaced'] += changed
+            out_txt = '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
+            dest = out_dir / 'jar_guides_zh_cn' / ns / folder / target_rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(out_txt, encoding='utf-8')
+            if install:
+                if on_before_write:
+                    on_before_write(target)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(out_txt, encoding='utf-8')
+            written_targets.add(tkey)
+            stats['guide_files'] += 1
+
+    if depth >= 3:
+        return
+    for name in names:
+        if not _NESTED_JAR_RE.match(name):
+            continue
+        try:
+            if zf.getinfo(name).file_size > 64 * 1024 * 1024:
+                continue
+            with zipfile.ZipFile(io.BytesIO(zf.read(name))) as inner:
+                _build_jar_docs_archive(inner, root, translations, out_dir, install, lang, locale,
+                                        on_before_write, stats, written_targets, depth + 1)
+        except Exception:
+            continue
+
+
+def build_jar_docs(root: Path, translations: dict[str, list[str]], out_dir: Path,
+                   install: bool = True, target_lang: str = 'zh_cn',
+                   on_before_write=None) -> dict:
+    """将 mods/*.jar 内置的 Patchouli 手册与 AE2/GuideME 指南译文写出到 kubejs/assets/...（跳过 JAR 自带官方中文与松散覆盖）。"""
+    mods_dir = root / 'mods'
+    if not mods_dir.is_dir():
+        return {}
+    lang = (target_lang or 'zh_cn').lower()
+    locale = f'_{lang}'
+    for sub in ('jar_patchouli_zh_cn', 'jar_guides_zh_cn'):
+        p = out_dir / sub
+        if p.exists():
+            shutil.rmtree(p)
+    stats = {'patchouli_files': 0, 'patchouli_replaced': 0, 'guide_files': 0, 'guide_replaced': 0}
+    written_targets: set[str] = set()
+    for jar in sorted(mods_dir.glob('*.jar')):
+        try:
+            with zipfile.ZipFile(jar) as zf:
+                _build_jar_docs_archive(zf, root, translations, out_dir, install, lang, locale,
+                                        on_before_write, stats, written_targets)
+        except Exception:
+            continue
+    if not stats['patchouli_files'] and not stats['guide_files']:
+        return {}
+    stats['out'] = str(out_dir)
+    return stats
 
 
 def scan_jar_docs(jars: list[Path]) -> tuple[list[dict], dict]:

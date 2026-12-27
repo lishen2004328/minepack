@@ -25,6 +25,26 @@
 
 ---
 
+## Live Demo
+
+<p align="center">
+  <img src="assets/demo.gif" width="880" alt="minepack feature demo" />
+</p>
+
+## Screenshots
+
+| Workbench (Light) | Workbench (Dark) |
+| :---: | :---: |
+| <img src="assets/screenshots/workbench.png" width="440" alt="Workbench Light" /> | <img src="assets/screenshots/workbench-dark.png" width="440" alt="Workbench Dark" /> |
+| **Safe Restore Preview (Snapshot Mode)** | **Project Management & Resume** |
+| <img src="assets/screenshots/restore-modal.png" width="440" alt="Restore Preview Modal" /> | <img src="assets/screenshots/projects.png" width="440" alt="Projects" /> |
+| **Jobs History & Modpack Filter** | **Smart Translation Review** |
+| <img src="assets/screenshots/jobs.png" width="440" alt="Jobs" /> | <img src="assets/screenshots/review.png" width="440" alt="Review" /> |
+| **Glossary** | **Providers & 15-Tool MCP** |
+| <img src="assets/screenshots/glossary.png" width="440" alt="Glossary" /> | <img src="assets/screenshots/settings.png" width="440" alt="Settings" /> |
+
+---
+
 ## Key Features
 
 - **Modern Light / Dark Workbench UI**: Linear / Vercel-inspired desktop aesthetic, inline SVG icons, zero external CDNs, `tabular-nums` counters, light theme by default with persistent dark mode toggle.

@@ -25,6 +25,26 @@
 
 ---
 
+## 功能演示
+
+<p align="center">
+  <img src="assets/demo.gif" width="880" alt="minepack feature demo" />
+</p>
+
+## 界面截图
+
+| 工作台（浅色） | 工作台（深色） |
+| :---: | :---: |
+| <img src="assets/screenshots/workbench.png" width="440" alt="工作台浅色" /> | <img src="assets/screenshots/workbench-dark.png" width="440" alt="工作台深色" /> |
+| **安全还原预览（精准快照模式）** | **项目管理与中断续传** |
+| <img src="assets/screenshots/restore-modal.png" width="440" alt="还原预览弹窗" /> | <img src="assets/screenshots/projects.png" width="440" alt="项目管理" /> |
+| **任务记录与整合包分类筛选** | **译文复核与智能分桶** |
+| <img src="assets/screenshots/jobs.png" width="440" alt="任务记录" /> | <img src="assets/screenshots/review.png" width="440" alt="译文复核" /> |
+| **术语表管理** | **模型与通道 / 15 工具 MCP** |
+| <img src="assets/screenshots/glossary.png" width="440" alt="术语表" /> | <img src="assets/screenshots/settings.png" width="440" alt="模型与通道" /> |
+
+---
+
 ## 核心特性
 
 - **全新浅色/深色工作台 UI**：Linear / Vercel 风格，纯内联 SVG 图标、无外部 CDN 依赖、等宽数字 `tabular-nums`、默认浅色主题可一键切换深色。

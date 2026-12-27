@@ -321,6 +321,10 @@ def handle(msg: dict):
 
 
 def main():
+    if hasattr(sys.stdin, 'reconfigure'):
+        sys.stdin.reconfigure(encoding='utf-8')
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
     out = sys.stdout
     for line in sys.stdin:
         line = line.strip()

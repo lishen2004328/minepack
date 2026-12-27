@@ -29,9 +29,11 @@ jobs:
           pip install -r requirements-desktop.txt pyinstaller
 
       - name: Syntax & MCP smoke check
+        env:
+          PYTHONUTF8: '1'
         run: |
           python -m compileall -q core service.py server.py cli.py mcp_server.py desktop.py build_desktop.py
-          python -c "import json, subprocess, sys; p = subprocess.run([sys.executable, 'mcp_server.py'], input=json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/list'})+'\n', text=True, capture_output=True, check=True); d=json.loads(p.stdout.strip()); assert len(d['result']['tools']) >= 14, d; print('MCP OK:', len(d['result']['tools']), 'tools')"
+          python -c "import json, subprocess, sys; p = subprocess.run([sys.executable, 'mcp_server.py'], input=json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/list'})+'\n', text=True, encoding='utf-8', capture_output=True, check=True); d=json.loads(p.stdout.strip()); assert len(d['result']['tools']) >= 14, d; print('MCP OK:', len(d['result']['tools']), 'tools')"
 
       - name: Build minepack.exe
         run: python build_desktop.py

@@ -3242,11 +3242,11 @@ async function loadReview() {
       <div class="grid-2" style="gap:10px">
         <div>
           <div class="hint" style="margin:0 0 4px">原文（${(it.src_texts || []).length} 段）</div>
-          <div class="mono" style="font-size:12px;line-height:1.5;padding:7px 9px;background:var(--surface);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto">${esc((it.src_texts || []).join('\n---SEG---\n'))}</div>
+          <div class="mono" style="font-size:12px;line-height:1.5;padding:7px 9px;background:var(--surface);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-word;min-height:108px;max-height:180px;overflow:auto">${esc((it.src_texts || []).join('\n---SEG---\n'))}</div>
         </div>
         <div>
           <div class="hint" style="margin:0 0 4px">译文（<span class="mono">Ctrl+Enter</span> 保存，多段用 <span class="mono">---SEG---</span>）</div>
-          <textarea data-rv-input="${esc(it.id)}" style="min-height:58px;max-height:140px;font-family:var(--font-sans);font-size:12.5px">${esc((it.dst_texts || []).join('\n---SEG---\n'))}</textarea>
+          <textarea data-rv-input="${esc(it.id)}" style="min-height:108px;max-height:220px;font-family:var(--font-sans);font-size:12.5px">${esc((it.dst_texts || []).join('\n---SEG---\n'))}</textarea>
         </div>
       </div>
     </div>`).join('')}</div>`;

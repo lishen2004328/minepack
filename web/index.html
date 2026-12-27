@@ -1897,23 +1897,39 @@
   <div class="modal">
     <div class="modal-head">
       <h3>选择整合包实例目录</h3>
-      <button class="btn btn-ghost btn-icon" onclick="closeBrowser()" title="关闭 (Esc)">
-        <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button class="btn btn-sm hidden" id="btnNativePick" onclick="pickNativeFolder()" title="打开 Windows 系统文件夹选择框">系统窗口</button>
+        <button class="btn btn-ghost btn-icon" onclick="closeBrowser()" title="关闭 (Esc)">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
     </div>
     <div class="modal-body">
-      <div class="dir-cwd" id="dircwd"></div>
-      <input id="dirFilter" type="text" placeholder="筛选当前目录下的子文件夹…">
+      <div id="dirDrives" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input id="dircwdInput" type="text" class="mono" style="flex:1;height:32px;font-size:12px" placeholder="输入或粘贴路径后回车跳转…">
+        <button class="btn btn-sm" onclick="jumpDirInput()">前往</button>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input id="dirFilter" type="text" placeholder="筛选当前目录下的子文件夹…" style="flex:1;height:32px;font-size:12.5px">
+        <label class="switch-inline" style="font-size:11.5px;white-space:nowrap">
+          <span class="switch"><input type="checkbox" id="dirShowHidden"><span class="switch-track"></span></span>
+          隐藏目录
+        </label>
+      </div>
       <div class="dir-list" id="dirlist"></div>
     </div>
     <div class="modal-foot">
-      <button class="btn btn-sm" onclick="goUp()">
-        <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
-        上一级
-      </button>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="btn btn-sm" onclick="goUp()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+          上一级
+        </button>
+        <span class="badge badge-ok hidden" id="dirCwdPackBadge">已识别整合包</span>
+      </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-ghost btn-sm" onclick="closeBrowser()">取消</button>
-        <button class="btn btn-primary btn-sm" onclick="pickHere()">选择当前目录</button>
+        <button class="btn btn-primary btn-sm" id="btnPickHere" onclick="pickHere()">选择当前目录</button>
       </div>
     </div>
   </div>
@@ -2386,47 +2402,96 @@ $('provider').addEventListener('change', () => {
 });
 
 /* ---------------- Directory Browser ---------------- */
+async function loadDirIntoModal(targetPath) {
+  const hidden = $('dirShowHidden')?.checked ? '1' : '0';
+  const r = await api('/api/fs/list?path=' + encodeURIComponent(targetPath) + '&hidden=' + hidden);
+  if (!r.ok) { toast(r.error || '无法读取目录', 'err'); return false; }
+  STATE.curDir = r.cwd;
+  STATE.curParent = r.parent;
+  STATE.dirEntries = r.dirs || [];
+  STATE.dirDrives = r.drives || [];
+  STATE.cwdIsPack = !!r.cwd_is_pack;
+  $('dirFilter').value = '';
+  renderDirs();
+  return true;
+}
+
 async function openBrowser(mode = 'pick', targetRoot = '') {
   STATE.dirMode = mode;
   STATE.relocateRoot = targetRoot || '';
+  const hasNative = !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder);
+  const nativeBtn = $('btnNativePick');
+  if (nativeBtn) nativeBtn.classList.toggle('hidden', !hasNative);
   const start = (mode === 'relocate_project' ? targetRoot : $('path').value.trim()) || 'D:\\';
-  const r = await api('/api/fs/list?path=' + encodeURIComponent(start));
-  if (!r.ok) { toast(r.error, 'err'); return; }
-  STATE.curDir = r.cwd; STATE.curParent = r.parent; STATE.dirEntries = r.dirs || [];
-  $('dirFilter').value = '';
-  renderDirs();
-  $('dirModal').classList.add('show');
+  const ok = await loadDirIntoModal(start);
+  if (ok) $('dirModal').classList.add('show');
 }
+
+async function pickNativeFolder() {
+  if (!(window.pywebview?.api?.pick_folder)) return;
+  try {
+    const chosen = await window.pywebview.api.pick_folder(STATE.curDir || $('path').value.trim() || '');
+    if (chosen) {
+      STATE.curDir = chosen;
+      await pickHere();
+    }
+  } catch (e) {
+    toast('打开系统选择框失败：' + e, 'err');
+  }
+}
+
+function jumpDirInput() {
+  const v = $('dircwdInput').value.trim().replace(/^"+|"+$/g, '');
+  if (!v) return;
+  loadDirIntoModal(v);
+}
+
 function renderDirs() {
-  $('dircwd').textContent = STATE.curDir;
+  $('dircwdInput').value = STATE.curDir;
+  $('dirCwdPackBadge').classList.toggle('hidden', !STATE.cwdIsPack);
+  $('btnPickHere').textContent = STATE.cwdIsPack ? '选择此整合包' : '选择当前目录';
+
+  const drivesEl = $('dirDrives');
+  const curDrive = String(STATE.curDir || '').slice(0, 3).toUpperCase();
+  drivesEl.innerHTML = (STATE.dirDrives || []).map(dr => {
+    const active = dr.toUpperCase() === curDrive;
+    return `<button type="button" class="scope-preset ${active ? 'active' : ''}" data-drive="${esc(dr)}">${esc(dr)}</button>`;
+  }).join('');
+  drivesEl.querySelectorAll('[data-drive]').forEach(b => b.addEventListener('click', () => loadDirIntoModal(b.dataset.drive)));
+
   const kw = $('dirFilter').value.trim().toLowerCase();
   const list = kw ? STATE.dirEntries.filter(d => d.name.toLowerCase().includes(kw)) : STATE.dirEntries;
   const box = $('dirlist');
   if (!list.length) {
-    box.innerHTML = '<div class="empty">没有匹配的子目录</div>';
+    box.innerHTML = '<div class="empty">没有匹配的子目录（点击「上一级」或切换盘符）</div>';
     return;
   }
-  box.innerHTML = list.map((d, i) => `
-    <div class="dir-row" data-path="${esc(d.path)}">
-      <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-      <span class="truncate">${esc(d.name)}</span>
+  box.innerHTML = list.map(d => `
+    <div class="dir-row" data-path="${esc(d.path)}" style="justify-content:space-between">
+      <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1">
+        <svg class="ico ico-sm" style="color:${d.is_pack ? 'var(--ok)' : 'var(--accent)'}" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span class="truncate" style="font-weight:${d.is_pack ? '600' : '400'}">${esc(d.name)}</span>
+        ${d.is_pack ? '<span class="badge badge-ok" style="height:19px;font-size:10px;padding:0 6px">整合包</span>' : ''}
+      </div>
+      ${d.is_pack ? `<button type="button" class="btn btn-primary btn-sm" style="height:24px;padding:0 8px;font-size:11px" data-quick-pick="${esc(d.path)}">选定</button>` : ''}
     </div>`).join('');
-  box.querySelectorAll('.dir-row').forEach(el => {
-    el.addEventListener('click', async () => {
-      const rr = await api('/api/fs/list?path=' + encodeURIComponent(el.dataset.path));
-      if (rr.ok) {
-        STATE.curDir = rr.cwd; STATE.curParent = rr.parent; STATE.dirEntries = rr.dirs || [];
-        $('dirFilter').value = '';
-        renderDirs();
-      } else toast(rr.error, 'err');
+  box.querySelectorAll('[data-quick-pick]').forEach(btn => {
+    btn.addEventListener('click', async e => {
+      e.stopPropagation();
+      STATE.curDir = btn.dataset.quickPick;
+      await pickHere();
     });
+  });
+  box.querySelectorAll('.dir-row').forEach(el => {
+    el.addEventListener('click', () => loadDirIntoModal(el.dataset.path));
   });
 }
 $('dirFilter').addEventListener('input', renderDirs);
+$('dircwdInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); jumpDirInput(); } });
+$('dirShowHidden').addEventListener('change', () => loadDirIntoModal(STATE.curDir || 'D:\\'));
 async function goUp() {
   if (!STATE.curParent) return;
-  const rr = await api('/api/fs/list?path=' + encodeURIComponent(STATE.curParent));
-  if (rr.ok) { STATE.curDir = rr.cwd; STATE.curParent = rr.parent; STATE.dirEntries = rr.dirs || []; $('dirFilter').value = ''; renderDirs(); }
+  loadDirIntoModal(STATE.curParent);
 }
 async function pickHere() {
   const chosen = STATE.curDir;

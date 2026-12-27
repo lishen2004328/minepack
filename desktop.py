@@ -348,8 +348,18 @@ def main() -> None:
         geo = window_geometry()
         target = physical_target()
         log(f'目标窗口 {target[0]}x{target[1]} 物理像素（DPI 缩放 {dpi_scale():.2f}x）')
+        class DesktopAPI:
+            def pick_folder(self, start_dir: str = '') -> str:
+                import webview
+                d = start_dir if (start_dir and os.path.isdir(start_dir)) else ''
+                try:
+                    res = window.create_file_dialog(webview.FOLDER_DIALOG, directory=d)
+                    return res[0] if res else ''
+                except Exception:
+                    return ''
+
         window = webview.create_window(APP_NAME, url, min_size=(980, 700),
-                                       text_select=True, hidden=args.hidden, **geo)
+                                       text_select=True, hidden=args.hidden, js_api=DesktopAPI(), **geo)
         state['window'] = window
         tray_enabled = False if (args.no_tray and not args.hidden) else tray.start()
         if args.hidden and not tray_enabled:

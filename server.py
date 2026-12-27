@@ -122,7 +122,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             if u.path == '/api/fs/list':
-                return self.list_dir(arg('path') or str(Path.home()))
+                return self.list_dir(arg('path') or str(Path.home()),
+                                     arg('hidden') in ('1', 'true', 'yes'))
             if u.path == '/api/glossary':
                 return self.json({'ok': True, 'glossary': service.glossary().map})
             if u.path == '/api/mcp/info':
@@ -268,21 +269,60 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, p.read_bytes(), ctype)
 
     # ---------- 业务 ----------
-    def list_dir(self, path: str):
-        p = Path(path).expanduser()
+    def list_dir(self, path: str, show_hidden: bool = False):
+        import os
+        raw = Path(path).expanduser()
+        p = raw
+        while not p.is_dir() and p != p.parent:
+            p = p.parent
         if not p.is_dir():
             p = Path.home()
+
+        always_show = {'.minecraft', '.curseforge', '.modrinth', '.pcl', '.hmcl', '.fabric', '.minecraftx'}
+        sys_skip = {'system volume information', '$recycle.bin', 'recovery', 'msocache', 'perflogs'}
+
+        def _is_pack(d: Path) -> bool:
+            try:
+                return (d / 'mods').is_dir() or (d / 'config' / 'ftbquests').is_dir()
+            except Exception:
+                return False
+
         dirs = []
         try:
             for e in sorted(p.iterdir(), key=lambda x: x.name.lower()):
-                if e.name.startswith('$') or e.name.startswith('.'):
+                name_low = e.name.lower()
+                if e.name.startswith('$') or name_low in sys_skip:
                     continue
-                if e.is_dir():
-                    dirs.append({'name': e.name, 'path': str(e)})
+                if e.name.startswith('.') and name_low not in always_show and not show_hidden:
+                    continue
+                try:
+                    if e.is_dir():
+                        dirs.append({'name': e.name, 'path': str(e), 'is_pack': _is_pack(e)})
+                except (PermissionError, OSError):
+                    continue
         except PermissionError:
             return self.err('无权限访问该目录', 403)
-        return self.json({'ok': True, 'cwd': str(p),
-                          'parent': str(p.parent if p.parent != p else p), 'dirs': dirs[:500]})
+
+        drives = []
+        if os.name == 'nt':
+            for ch in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ':
+                root = f'{ch}:\\'
+                try:
+                    if Path(root).exists():
+                        drives.append(root)
+                except Exception:
+                    pass
+        else:
+            drives = ['/']
+
+        return self.json({
+            'ok': True,
+            'cwd': str(p),
+            'parent': str(p.parent if p.parent != p else p),
+            'drives': drives,
+            'cwd_is_pack': _is_pack(p),
+            'dirs': dirs[:500],
+        })
 
     def stream(self, jid: str):
         job = service.manager().get(jid)

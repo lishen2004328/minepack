@@ -1,0 +1,260 @@
+"""扩展格式适配器：Patchouli 手册（en_us JSON）与 AE2 / GuideME Markdown 指南。
+
+全部纯标准库实现，扫描阶段自动探测；构建阶段镜像输出 zh_cn 目录。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+LATIN_RE = re.compile(r'[A-Za-z]')
+CJK_RE = re.compile(r'[\u4e00-\u9fff]')
+
+PATCHOULI_TEXT_KEYS = frozenset({'name', 'text', 'title', 'subtitle', 'landing_text', 'advancement_text', 'description'})
+
+
+def _item_id(source: str, ns: str, key: str) -> str:
+    return hashlib.sha1(f'{source}|{ns}|{key}'.encode('utf-8')).hexdigest()[:12]
+
+
+def _translatable(s: str) -> bool:
+    s = (s or '').strip()
+    if not s:
+        return False
+    if not LATIN_RE.search(s) or CJK_RE.search(s):
+        return False
+    if s.startswith(('http://', 'https://', 'item:', 'minecraft:')) and ' ' not in s:
+        return False
+    return True
+
+
+# ---------------- Patchouli ----------------
+def _walk_patchouli(obj: Any, prefix: str, out: list[tuple[str, str]]) -> None:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            sub = f'{prefix}.{k}' if prefix else k
+            if isinstance(v, str) and k in PATCHOULI_TEXT_KEYS and _translatable(v):
+                out.append((sub, v))
+            elif isinstance(v, (dict, list)):
+                _walk_patchouli(v, sub, out)
+    elif isinstance(obj, list):
+        for idx, elem in enumerate(obj):
+            _walk_patchouli(elem, f'{prefix}[{idx}]', out)
+
+
+def _apply_patchouli(obj: Any, prefix: str, trs: dict[str, str]) -> int:
+    changed = 0
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            sub = f'{prefix}.{k}' if prefix else k
+            if isinstance(v, str) and sub in trs:
+                obj[k] = trs[sub]
+                changed += 1
+            elif isinstance(v, (dict, list)):
+                changed += _apply_patchouli(v, sub, trs)
+    elif isinstance(obj, list):
+        for idx, elem in enumerate(obj):
+            changed += _apply_patchouli(elem, f'{prefix}[{idx}]', trs)
+    return changed
+
+
+def find_patchouli_en_dirs(root: Path) -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    # kubejs/assets/<ns>/patchouli_books/<book>/en_us
+    kj = root / 'kubejs' / 'assets'
+    if kj.is_dir():
+        for en_dir in sorted(kj.glob('*/patchouli_books/*/en_us')):
+            if en_dir.is_dir():
+                ns = en_dir.parents[2].name
+                book = en_dir.parent.name
+                found.append((f'{ns}:{book}', en_dir))
+    # config/openloader/data or resources is rare; check direct patchouli_books if present
+    pb = root / 'patchouli_books'
+    if pb.is_dir():
+        for en_dir in sorted(pb.glob('*/en_us')):
+            if en_dir.is_dir():
+                found.append((f'local:{en_dir.parent.name}', en_dir))
+    return found
+
+
+def scan_patchouli(root: Path) -> tuple[list[dict], dict]:
+    dirs = find_patchouli_en_dirs(root)
+    items: list[dict] = []
+    files = 0
+    for book_id, en_dir in dirs:
+        for jf in sorted(en_dir.rglob('*.json')):
+            rel = jf.relative_to(en_dir).as_posix()
+            try:
+                data = json.loads(jf.read_text(encoding='utf-8-sig'))
+            except Exception:
+                continue
+            files += 1
+            pairs: list[tuple[str, str]] = []
+            _walk_patchouli(data, '', pairs)
+            for field_path, text in pairs:
+                key = f'{book_id}|{rel}|{field_path}'
+                items.append({
+                    'id': _item_id('patchouli', book_id, key),
+                    'source': 'patchouli',
+                    'ns': book_id,
+                    'key': key,
+                    'kind': 'json',
+                    'texts': [text],
+                    'file': str(jf.relative_to(root).as_posix()),
+                })
+    return items, {'books': len(dirs), 'files': files, 'items': len(items)}
+
+
+def build_patchouli(root: Path, translations: dict[str, list[str]], out_dir: Path, install: bool = True) -> dict:
+    dirs = find_patchouli_en_dirs(root)
+    if not dirs:
+        return {}
+    out_base = out_dir / 'patchouli_zh_cn'
+    if out_base.exists():
+        shutil.rmtree(out_base)
+    files_written = 0
+    replaced = 0
+    for book_id, en_dir in dirs:
+        zh_dir = en_dir.with_name('zh_cn')
+        for jf in sorted(en_dir.rglob('*.json')):
+            rel = jf.relative_to(en_dir)
+            try:
+                data = json.loads(jf.read_text(encoding='utf-8-sig'))
+            except Exception:
+                continue
+            pairs: list[tuple[str, str]] = []
+            _walk_patchouli(data, '', pairs)
+            trs: dict[str, str] = {}
+            for field_path, _ in pairs:
+                key = f'{book_id}|{rel.as_posix()}|{field_path}'
+                iid = _item_id('patchouli', book_id, key)
+                tr = translations.get(iid)
+                if tr and tr[0].strip():
+                    trs[field_path] = tr[0]
+            if not trs:
+                continue
+            replaced += _apply_patchouli(data, '', trs)
+            txt = json.dumps(data, ensure_ascii=False, indent=2)
+            dest = out_base / book_id.replace(':', '_') / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(txt, encoding='utf-8')
+            if install:
+                target = zh_dir / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(txt, encoding='utf-8')
+            files_written += 1
+    return {'books': len(dirs), 'files': files_written, 'replaced': replaced, 'out': str(out_base)}
+
+
+# ---------------- GuideME / AE2 Markdown ----------------
+def find_guide_dirs(root: Path) -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    kj = root / 'kubejs' / 'assets'
+    if kj.is_dir():
+        for pattern in ('*/ae2guide', '*/guides'):
+            for gd in sorted(kj.glob(pattern)):
+                if gd.is_dir() and not gd.name.startswith('_zh'):
+                    found.append((gd.parent.name, gd))
+    return found
+
+
+def _split_md_lines(text: str) -> list[tuple[int, str]]:
+    """提取可翻译的 Markdown 正文行（跳过 frontmatter 与围栏代码块）。"""
+    lines = text.splitlines()
+    out: list[tuple[int, str]] = []
+    in_fm = False
+    in_code = False
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if idx == 0 and stripped == '---':
+            in_fm = True
+            continue
+        if in_fm:
+            if stripped == '---':
+                in_fm = False
+            continue
+        if stripped.startswith('```'):
+            in_code = not in_code
+            continue
+        if in_code or not stripped:
+            continue
+        if stripped.startswith(('<', '![', '|---')):
+            continue
+        if _translatable(stripped):
+            out.append((idx, line))
+    return out
+
+
+def scan_guides(root: Path) -> tuple[list[dict], dict]:
+    dirs = find_guide_dirs(root)
+    items: list[dict] = []
+    files = 0
+    for ns, gd in dirs:
+        for mf in sorted(gd.rglob('*.md')):
+            rel = mf.relative_to(gd).as_posix()
+            if rel.startswith('_zh_cn/'):
+                continue
+            try:
+                text = mf.read_text(encoding='utf-8-sig', errors='replace')
+            except Exception:
+                continue
+            files += 1
+            for ln, line in _split_md_lines(text):
+                key = f'{ns}|{rel}#L{ln + 1}'
+                items.append({
+                    'id': _item_id('guide', ns, key),
+                    'source': 'guide',
+                    'ns': ns,
+                    'key': key,
+                    'kind': 'md',
+                    'texts': [line],
+                    'file': str(mf.relative_to(root).as_posix()),
+                })
+    return items, {'guides': len(dirs), 'files': files, 'items': len(items)}
+
+
+def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path, install: bool = True) -> dict:
+    dirs = find_guide_dirs(root)
+    if not dirs:
+        return {}
+    out_base = out_dir / 'guides_zh_cn'
+    if out_base.exists():
+        shutil.rmtree(out_base)
+    files_written = 0
+    replaced = 0
+    for ns, gd in dirs:
+        zh_dir = gd / '_zh_cn'
+        for mf in sorted(gd.rglob('*.md')):
+            rel = mf.relative_to(gd)
+            if rel.as_posix().startswith('_zh_cn/'):
+                continue
+            try:
+                text = mf.read_text(encoding='utf-8-sig', errors='replace')
+            except Exception:
+                continue
+            lines = text.splitlines()
+            changed = 0
+            for ln, _ in _split_md_lines(text):
+                key = f'{ns}|{rel.as_posix()}#L{ln + 1}'
+                iid = _item_id('guide', ns, key)
+                tr = translations.get(iid)
+                if tr and tr[0].strip():
+                    lines[ln] = tr[0]
+                    changed += 1
+            if not changed:
+                continue
+            replaced += changed
+            out_txt = '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
+            dest = out_base / ns / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(out_txt, encoding='utf-8')
+            if install:
+                target = zh_dir / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(out_txt, encoding='utf-8')
+            files_written += 1
+    return {'guides': len(dirs), 'files': files_written, 'replaced': replaced, 'out': str(out_base)}

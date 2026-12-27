@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS items(
 );
 CREATE INDEX IF NOT EXISTS idx_items_proj ON items(project_root);
 
+CREATE TABLE IF NOT EXISTS project_items(
+  project_root TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  PRIMARY KEY(project_root, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_pi_item ON project_items(item_id);
+
 CREATE TABLE IF NOT EXISTS translations(
   item_id TEXT PRIMARY KEY,
   project_root TEXT,
@@ -82,6 +89,11 @@ class DB:
             self.conn.execute('PRAGMA journal_mode=WAL')
             self.conn.execute('PRAGMA synchronous=NORMAL')
             self.conn.executescript(SCHEMA)
+            # 历史库回填关联表，确保每个整合包独立统计不互抢共享键
+            self.conn.execute(
+                "INSERT OR IGNORE INTO project_items(project_root, item_id) "
+                "SELECT project_root, id FROM items WHERE project_root IS NOT NULL AND project_root != ''"
+            )
             self.conn.commit()
 
     # ---- 基础操作 ----
@@ -133,38 +145,45 @@ class DB:
         import time
         now = time.time()
         rows = []
+        links = []
         for it in items:
             rows.append((
                 it['id'], project_root, it['source'], it['ns'], it['key'], it['kind'],
                 it.get('src_hash') or '', json.dumps(it['texts'], ensure_ascii=False),
                 it.get('file') or '', now))
-        self.executemany(
-            'INSERT INTO items(id,project_root,source,ns,key,kind,src_hash,texts,file,updated) '
-            'VALUES(?,?,?,?,?,?,?,?,?,?) '
-            'ON CONFLICT(id) DO UPDATE SET project_root=excluded.project_root, texts=excluded.texts, '
-            'src_hash=excluded.src_hash, file=excluded.file, updated=excluded.updated', rows)
+            links.append((project_root, it['id']))
+        with self._lock:
+            self.conn.executemany(
+                'INSERT INTO items(id,project_root,source,ns,key,kind,src_hash,texts,file,updated) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?) '
+                'ON CONFLICT(id) DO UPDATE SET project_root=excluded.project_root, texts=excluded.texts, '
+                'src_hash=excluded.src_hash, file=excluded.file, updated=excluded.updated', rows)
+            self.conn.executemany(
+                'INSERT OR IGNORE INTO project_items(project_root, item_id) VALUES(?,?)', links)
+            self.conn.commit()
 
     def stats(self, project_root: str | None = None) -> dict:
-        where, args = ('WHERE project_root=?', (project_root,)) if project_root else ('', ())
-        items = self.scalar(f'SELECT COUNT(*) FROM items {where}', args)
-        # 按项目口径统计：同一个 item_id 可能被多个整合包复用（同 mod 同 key），
-        # 所以「已译数」必须用 join 限定在本项目的 items 上，不能直接数 translations。
         if project_root:
+            items = self.scalar(
+                'SELECT COUNT(*) FROM project_items WHERE project_root=?', (project_root,))
             trans = self.scalar(
-                'SELECT COUNT(*) FROM translations t JOIN items i ON i.id = t.item_id '
-                'WHERE i.project_root=?', (project_root,))
+                'SELECT COUNT(*) FROM translations t JOIN project_items pi ON pi.item_id = t.item_id '
+                'WHERE pi.project_root=?', (project_root,))
             scored = self.one(
                 'SELECT AVG(t.qa_score) a, '
                 'SUM(CASE WHEN t.qa_flags IS NOT NULL AND t.qa_flags!="[]" THEN 1 ELSE 0 END) f '
-                'FROM translations t JOIN items i ON i.id = t.item_id '
-                'WHERE i.project_root=?', (project_root,))
+                'FROM translations t JOIN project_items pi ON pi.item_id = t.item_id '
+                'WHERE pi.project_root=?', (project_root,))
+            by_source = self.query(
+                'SELECT i.source, COUNT(*) c FROM items i JOIN project_items pi ON pi.item_id = i.id '
+                'WHERE pi.project_root=? GROUP BY i.source', (project_root,))
         else:
+            items = self.scalar('SELECT COUNT(*) FROM items', ())
             trans = self.scalar('SELECT COUNT(*) FROM translations', ())
             scored = self.one('SELECT AVG(qa_score) a, '
                               'SUM(CASE WHEN qa_flags IS NOT NULL AND qa_flags!="[]" THEN 1 ELSE 0 END) f '
                               'FROM translations')
-        by_source = self.query(
-            f'SELECT source, COUNT(*) c FROM items {where} GROUP BY source', args)
+            by_source = self.query('SELECT source, COUNT(*) c FROM items GROUP BY source', ())
         return {
             'items': items,
             'translations': trans or 0,
@@ -180,15 +199,15 @@ class DB:
         out = []
         for r in rows:
             root = r['root']
-            items = self.scalar('SELECT COUNT(*) FROM items WHERE project_root=?', (root,))
+            items = self.scalar('SELECT COUNT(*) FROM project_items WHERE project_root=?', (root,))
             trans = self.scalar(
-                'SELECT COUNT(*) FROM translations t JOIN items i ON i.id = t.item_id '
-                'WHERE i.project_root=?', (root,))
+                'SELECT COUNT(*) FROM translations t JOIN project_items pi ON pi.item_id = t.item_id '
+                'WHERE pi.project_root=?', (root,))
             scored = self.one(
                 'SELECT AVG(t.qa_score) a, '
                 'SUM(CASE WHEN t.qa_flags IS NOT NULL AND t.qa_flags!="[]" THEN 1 ELSE 0 END) f '
-                'FROM translations t JOIN items i ON i.id = t.item_id '
-                'WHERE i.project_root=?', (root,))
+                'FROM translations t JOIN project_items pi ON pi.item_id = t.item_id '
+                'WHERE pi.project_root=?', (root,))
             jobs_count = self.scalar('SELECT COUNT(*) FROM jobs WHERE path=?', (root,))
             last_row = self.one(
                 'SELECT id, kind, state, total, done, failed, chars_total, chars_done, '
@@ -215,8 +234,11 @@ class DB:
         return out
 
     def delete_project(self, root: str) -> int:
-        cur = self.execute('DELETE FROM projects WHERE root=?', (root,))
-        return cur.rowcount or 0
+        with self._lock:
+            self.conn.execute('DELETE FROM project_items WHERE project_root=?', (root,))
+            cur = self.conn.execute('DELETE FROM projects WHERE root=?', (root,))
+            self.conn.commit()
+            return cur.rowcount or 0
 
     def relocate_project(self, old_root: str, new_root: str, name: str = '') -> None:
         import time
@@ -227,12 +249,136 @@ class DB:
                 'INSERT INTO projects(root,name,created,last_scan) VALUES(?,?,?,?) '
                 'ON CONFLICT(root) DO UPDATE SET name=excluded.name, last_scan=excluded.last_scan',
                 (new_root, new_name, now, now))
+            self.conn.execute(
+                'INSERT OR IGNORE INTO project_items(project_root, item_id) '
+                'SELECT ?, item_id FROM project_items WHERE project_root=?',
+                (new_root, old_root))
+            self.conn.execute('DELETE FROM project_items WHERE project_root=?', (old_root,))
             self.conn.execute('UPDATE items SET project_root=? WHERE project_root=?', (new_root, old_root))
             self.conn.execute('UPDATE translations SET project_root=? WHERE project_root=?', (new_root, old_root))
             self.conn.execute('UPDATE jobs SET path=? WHERE path=?', (new_root, old_root))
             if new_root != old_root:
                 self.conn.execute('DELETE FROM projects WHERE root=?', (old_root,))
             self.conn.commit()
+
+    def _build_review_where(self, project_root: str | None = None, only_flagged: bool = False,
+                            flag: str | None = None, origin: str | None = None,
+                            provider: str | None = None, q: str | None = None,
+                            source: str | None = None):
+        clauses = []
+        args = []
+        joins = 'FROM translations t LEFT JOIN items i ON i.id = t.item_id'
+        if project_root:
+            joins += ' JOIN project_items pi ON pi.item_id = t.item_id'
+            clauses.append('pi.project_root = ?')
+            args.append(project_root)
+        if only_flagged:
+            clauses.append('(t.qa_flags IS NOT NULL AND t.qa_flags != "[]")')
+        if flag:
+            clauses.append('t.qa_flags LIKE ?')
+            args.append(f'%{flag}%')
+        if origin:
+            clauses.append('t.origin = ?')
+            args.append(origin)
+        if provider:
+            clauses.append('t.provider = ?')
+            args.append(provider)
+        if source:
+            clauses.append('i.source = ?')
+            args.append(source)
+        if q:
+            like = f'%{q}%'
+            clauses.append('(i.key LIKE ? OR i.ns LIKE ? OR i.texts LIKE ? OR t.texts LIKE ?)')
+            args.extend([like, like, like, like])
+        where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        return joins, where, args
+
+    def query_translations(self, project_root: str | None = None, only_flagged: bool = False,
+                           flag: str | None = None, origin: str | None = None,
+                           provider: str | None = None, q: str | None = None,
+                           source: str | None = None, limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
+        joins, where, args = self._build_review_where(
+            project_root=project_root, only_flagged=only_flagged, flag=flag,
+            origin=origin, provider=provider, q=q, source=source)
+        total = int(self.scalar(f'SELECT COUNT(*) {joins}{where}', tuple(args)))
+        sql = (
+            'SELECT t.item_id, t.texts AS dst_texts, t.provider, t.model, t.ts, t.qa_score, '
+            't.qa_flags, t.origin, i.source, i.ns, i.key, i.kind, i.texts AS src_texts, i.file '
+            f'{joins}{where} '
+            'ORDER BY (CASE WHEN t.qa_flags IS NOT NULL AND t.qa_flags != "[]" THEN 0 ELSE 1 END), '
+            'COALESCE(t.qa_score, 100) ASC, t.ts DESC LIMIT ? OFFSET ?'
+        )
+        rows = self.query(sql, tuple(args) + (max(1, min(200, int(limit))), max(0, int(offset))))
+        out = []
+        for r in rows:
+            try:
+                src = json.loads(r['src_texts']) if r['src_texts'] else []
+            except Exception:
+                src = []
+            try:
+                dst = json.loads(r['dst_texts']) if r['dst_texts'] else []
+            except Exception:
+                dst = []
+            try:
+                flags = json.loads(r['qa_flags']) if r['qa_flags'] else []
+            except Exception:
+                flags = []
+            out.append({
+                'id': r['item_id'],
+                'source': r['source'] or '',
+                'ns': r['ns'] or '',
+                'key': r['key'] or r['item_id'],
+                'kind': r['kind'] or '',
+                'file': r['file'] or '',
+                'src_texts': src,
+                'dst_texts': dst,
+                'provider': r['provider'] or '',
+                'model': r['model'] or '',
+                'ts': r['ts'] or 0.0,
+                'qa_score': r['qa_score'],
+                'qa_flags': flags,
+                'origin': r['origin'] or 'llm',
+            })
+        return total, out
+
+    def get_item_for_retranslate(self, item_id: str) -> dict | None:
+        r = self.one('SELECT id, source, ns, key, kind, texts, file FROM items WHERE id=?', (item_id,))
+        if not r:
+            return None
+        try:
+            texts = json.loads(r['texts']) if r['texts'] else []
+        except Exception:
+            texts = []
+        return {
+            'id': r['id'], 'source': r['source'] or '', 'ns': r['ns'] or '',
+            'key': r['key'] or '', 'kind': r['kind'] or '', 'texts': texts, 'file': r['file'] or '',
+        }
+
+    def export_translations(self, project_root: str | None = None) -> list[dict]:
+        _, rows = self.query_translations(project_root=project_root, limit=200, offset=0)
+        # Full export without 200 cap
+        joins, where, args = self._build_review_where(project_root=project_root)
+        sql = (
+            'SELECT t.item_id, t.src_hash, t.texts AS dst_texts, t.provider, t.model, t.qa_score, '
+            't.qa_flags, t.origin, i.source, i.ns, i.key, i.kind, i.texts AS src_texts '
+            f'{joins}{where}'
+        )
+        out = []
+        for r in self.query(sql, tuple(args)):
+            try:
+                src = json.loads(r['src_texts']) if r['src_texts'] else []
+                dst = json.loads(r['dst_texts']) if r['dst_texts'] else []
+                flags = json.loads(r['qa_flags']) if r['qa_flags'] else []
+            except Exception:
+                continue
+            out.append({
+                'id': r['item_id'], 'source': r['source'] or '', 'ns': r['ns'] or '',
+                'key': r['key'] or '', 'kind': r['kind'] or '',
+                'src_texts': src, 'dst_texts': dst, 'src_hash': r['src_hash'] or '',
+                'provider': r['provider'] or '', 'model': r['model'] or '',
+                'qa_score': r['qa_score'], 'qa_flags': flags, 'origin': r['origin'] or 'llm',
+            })
+        return out
 
     def close(self) -> None:
         with self._lock:

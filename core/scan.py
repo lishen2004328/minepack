@@ -9,7 +9,7 @@ import zipfile
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
-from . import qjson5, snbt
+from . import adapters, qjson5, snbt
 
 LATIN_RE = re.compile(r'[A-Za-z]')
 LANG_IN_JAR = re.compile(r'^assets/([^/]+)/lang/en_us\.json$')
@@ -33,6 +33,7 @@ SCOPE_DEFS = (
     ('mods_ui',      'Mod · 界面/提示/配置'),
     ('mods_items',   'Mod · 物品/方块/实体'),
     ('mods_other',   'Mod · 书籍/命令/其他'),
+    ('docs',         '手册与指南（Patchouli / GuideME）'),
 )
 
 SCOPE_ALIASES = {
@@ -47,6 +48,8 @@ def item_scope(it) -> str:
     key = str(it['key'] or '')
     if src == 'quests':
         return 'quests_desc' if key.endswith('.quest_desc') else 'quests_title'
+    if src in ('patchouli', 'guide'):
+        return 'docs'
     prefix = key.split('.', 1)[0].lower()
     if prefix in UI_PREFIXES:
         return 'mods_ui'
@@ -303,6 +306,14 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
     else:
         warnings.append('未找到 config/ftbquests/quests/lang/en_us.snbt 或 lang/en_us/ 目录（该整合包可能没有任务书）')
 
+    # ---------- 4. 扩展适配器：Patchouli 手册 & GuideME/AE2 指南 ----------
+    patch_items, patch_meta = adapters.scan_patchouli(base)
+    for d in patch_items:
+        items.append(Item(**d))
+    guide_items, guide_meta = adapters.scan_guides(base)
+    for d in guide_items:
+        items.append(Item(**d))
+
     chars = sum(sum(len(t) for t in it.texts) for it in items)
 
     return {
@@ -321,6 +332,8 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
             'desc_to_translate': quest_desc_todo,
             'desc_total': quest_desc_total,
         },
+        'patchouli': patch_meta,
+        'guides': guide_meta,
         'items': items,
         'item_count': len(items),
         'char_count': chars,

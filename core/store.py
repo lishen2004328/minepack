@@ -103,14 +103,29 @@ class TranslationStore:
         return out
 
     def coverage(self, items) -> dict:
-        """给 items 算覆盖率，顺便统计质检告警数。"""
+        """批量计算 items 覆盖率：单次查询加载指纹，避免逐条 SELECT。"""
         total = len(items)
+        if not total:
+            return {'items': 0, 'translated': 0, 'percent': 0.0}
+        cache: dict[str, tuple[str, bool]] = {}
+        for row in self.db.query('SELECT item_id, src_hash, texts FROM translations'):
+            txt = row['texts'] or ''
+            has_val = bool(txt and txt != '[]' and txt != 'null')
+            cache[row['item_id']] = (row['src_hash'] or '', has_val)
         hit = 0
         for it in items:
-            if self.lookup(it) is not None:
-                hit += 1
+            rec = cache.get(it['id'])
+            if not rec or not rec[1]:
+                continue
+            stored_hash = rec[0]
+            if stored_hash and stored_hash != src_hash(it['texts']):
+                continue
+            hit += 1
         return {'items': total, 'translated': hit,
                 'percent': round(100 * hit / total, 1) if total else 0.0}
+
+    def provider_map(self) -> dict[str, str]:
+        return {r['item_id']: (r['provider'] or '') for r in self.db.query('SELECT item_id, provider FROM translations')}
 
     # ---------- 写 ----------
     def put(self, iid: str, texts: list[str], src_texts: list[str] | None = None,

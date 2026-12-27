@@ -62,13 +62,14 @@ _DEFAULT_CONFIG = {
     'pack_name': '整合包汉化补丁',
     'pack_format': 34,
     'qa_enabled': True,
+    'scope_providers': {},
 }
 
 _lock = threading.RLock()
 _db: DB | None = None
 _mgr: JobManager | None = None
 _glossary: validate.Glossary | None = None
-_scan_cache: dict[tuple[str, bool], dict] = {}
+_scan_cache: dict[tuple[str, bool, bool], dict] = {}
 
 
 # ---------------- 单例 ----------------
@@ -184,11 +185,18 @@ def store_for(path: str) -> TranslationStore:
 
 def translate(path: str, limit: int = 0, retranslate: bool = False,
               overrides: dict | None = None, include_embedded_json: bool | None = None,
-              scopes: list[str] | str | None = None) -> dict:
+              scopes: list[str] | str | None = None, upgrade_from: str = '') -> dict:
     cfg = merge_config(overrides)
     if include_embedded_json is not None:
         cfg['include_embedded_json'] = bool(include_embedded_json)
     save_config(cfg)
+    # 若未显式覆盖 provider 且只选了单一范围，自动应用 scope_providers 路由偏好
+    norm = scanner.normalize_scopes(scopes)
+    if norm and len(norm) == 1 and not (overrides and overrides.get('provider')):
+        sp = cfg.get('scope_providers') or {}
+        mapped = sp.get(next(iter(norm)))
+        if mapped:
+            cfg['provider'] = mapped
     res = get_scan(path, bool(cfg.get('include_embedded_json')))
     all_items = res.get('items') or []
     if not all_items:
@@ -197,11 +205,89 @@ def translate(path: str, limit: int = 0, retranslate: bool = False,
     if not items:
         raise ValueError('所选翻译范围内没有待翻译条目')
     job = start_translate(manager(), path, items, llm.LLMConfig.from_dict(cfg),
-                          int(limit or 0), bool(retranslate))
+                          int(limit or 0), bool(retranslate), str(upgrade_from or ''))
     snap = job.snapshot()
-    norm = scanner.normalize_scopes(scopes)
     snap['scopes'] = sorted(norm) if norm else ['all']
+    snap['provider'] = cfg.get('provider')
     return snap
+
+
+# ---------------- 译文复核、搜索、单条重翻、导入导出 ----------------
+def review_translations(project_root: str | None = None, only_flagged: bool = False,
+                        flag: str | None = None, origin: str | None = None,
+                        provider: str | None = None, q: str | None = None,
+                        source: str | None = None, limit: int = 50, offset: int = 0) -> dict:
+    total, rows = db().query_translations(
+        project_root=project_root or None,
+        only_flagged=bool(only_flagged),
+        flag=(flag or '').strip() or None,
+        origin=(origin or '').strip() or None,
+        provider=(provider or '').strip() or None,
+        q=(q or '').strip() or None,
+        source=(source or '').strip() or None,
+        limit=int(limit or 50),
+        offset=int(offset or 0),
+    )
+    return {'total': total, 'items': rows, 'limit': int(limit or 50), 'offset': int(offset or 0)}
+
+
+def update_translation(item_id: str, dst_texts: list[str]) -> dict:
+    it = db().get_item_for_retranslate(item_id)
+    if not it:
+        raise ValueError(f'条目不存在: {item_id}')
+    if not isinstance(dst_texts, list) or not dst_texts:
+        raise ValueError('译文不能为空')
+    qa = validate.check_item(list(it['texts']), [str(x) for x in dst_texts])
+    store = store_for('')
+    store.put(item_id, [str(x) for x in dst_texts], src_texts=list(it['texts']),
+              provider='manual', model='', qa={'score': 100.0, 'fails': [], 'warns': qa.warns},
+              origin='manual')
+    return {'ok': True, 'id': item_id, 'qa': qa.as_dict(), 'dst_texts': dst_texts}
+
+
+def retranslate_one(item_id: str, overrides: dict | None = None) -> dict:
+    it = db().get_item_for_retranslate(item_id)
+    if not it:
+        raise ValueError(f'条目不存在: {item_id}')
+    cfg = llm.LLMConfig.from_dict(merge_config(overrides))
+    errs: list[str] = []
+    mapping = llm.translate_batch(cfg, [it], lambda iid, msg: errs.append(msg))
+    texts = mapping.get(item_id)
+    if not texts:
+        raise ValueError(errs[0] if errs else '模型未返回译文')
+    if getattr(cfg, 'provider', '') in ('bing', 'edge'):
+        texts = [glossary().apply(t) for t in texts]
+    qa = validate.check_item(list(it['texts']), texts)
+    store_for('').put(item_id, texts, src_texts=list(it['texts']),
+                      provider=cfg.provider, model=cfg.model, qa=qa.as_dict(), origin='llm')
+    return {'ok': True, 'id': item_id, 'dst_texts': texts, 'provider': cfg.provider,
+            'model': cfg.model, 'qa': qa.as_dict()}
+
+
+def export_translations(project_root: str | None = None) -> list[dict]:
+    return db().export_translations(project_root=project_root or None)
+
+
+def import_translations(records: list[dict], project_root: str = '') -> dict:
+    if not isinstance(records, list):
+        raise ValueError('导入数据必须是数组')
+    store = store_for(project_root)
+    imported = 0
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        iid = str(rec.get('id') or '').strip()
+        dst = rec.get('dst_texts') or rec.get('texts')
+        if not iid or not isinstance(dst, list) or not dst:
+            continue
+        src = rec.get('src_texts') if isinstance(rec.get('src_texts'), list) else None
+        store.put(iid, [str(x) for x in dst], src_texts=src,
+                  provider=str(rec.get('provider') or 'imported'),
+                  model=str(rec.get('model') or ''),
+                  qa={'score': rec.get('qa_score', 100.0), 'fails': [], 'warns': rec.get('qa_flags') or []},
+                  origin='imported')
+        imported += 1
+    return {'ok': True, 'imported': imported}
 
 
 def build_pack(path: str, out_dir: str | None = None, pack_name: str | None = None,

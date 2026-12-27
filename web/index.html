@@ -1252,6 +1252,11 @@
         任务记录
         <span class="nav-badge" id="navJobsCount">0</span>
       </button>
+      <button class="nav-item" data-view="review">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        译文复核
+        <span class="nav-badge" id="navFlagCount">0</span>
+      </button>
       <button class="nav-item" data-view="glossary">
         <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
         术语表
@@ -1432,6 +1437,10 @@
               </div>
               <div class="scope-chips" id="scopeChips"></div>
               <div class="hint" id="scopeSummary" style="margin-top:7px">默认翻译全部扫描条目；可勾选拆分后搭配不同通道（例如物品用 Edge、任务书用 DeepSeek）。</div>
+              <label class="switch-inline" style="margin-top:8px;font-size:11.5px">
+                <span class="switch"><input type="checkbox" id="upgrade_edge"><span class="switch-track"></span></span>
+                仅升级重翻 <span class="mono">edge</span> 直译条目（用于 LLM 精翻升级）
+              </label>
             </div>
 
             <div class="trans-actions">
@@ -1573,6 +1582,74 @@
         </div>
       </section>
 
+      <!-- ============ View: Review ============ -->
+      <section class="view" id="view-review">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <div>
+                <h2 class="card-title">译文复核与搜索</h2>
+                <div class="card-desc">筛查质检告警（<span class="mono">no_cjk</span> / <span class="mono">kept</span> / <span class="mono">term:*</span>），支持人工校对、单条重翻与词库导入导出</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button class="btn btn-sm" onclick="exportTranslations()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                导出 JSON
+              </button>
+              <button class="btn btn-sm" onclick="document.getElementById('importFile').click()">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                导入 JSON
+              </button>
+              <input id="importFile" type="file" accept=".json,application/json" class="hidden" onchange="importTranslationsFile(this)">
+            </div>
+          </div>
+
+          <div class="toolbar" style="margin-bottom:10px">
+            <select id="rvProject" style="width:auto;min-width:160px"><option value="">全部整合包</option></select>
+            <select id="rvSource" style="width:auto;min-width:110px">
+              <option value="">全部来源</option>
+              <option value="mods">mods</option>
+              <option value="quests">quests</option>
+              <option value="patchouli">patchouli</option>
+              <option value="guide">guide</option>
+            </select>
+            <select id="rvFlag" style="width:auto;min-width:125px">
+              <option value="">全部告警</option>
+              <option value="no_cjk">无中文 (no_cjk)</option>
+              <option value="kept_en">保留英文 (kept_en)</option>
+              <option value="term:">术语未命中</option>
+              <option value="len">长度异常</option>
+              <option value="untranslated">漏译</option>
+            </select>
+            <select id="rvProvider" style="width:auto;min-width:105px">
+              <option value="">全部通道</option>
+              <option value="edge">edge</option>
+              <option value="openai">openai</option>
+              <option value="anthropic">anthropic</option>
+              <option value="bing">bing</option>
+              <option value="manual">manual</option>
+              <option value="imported">imported</option>
+            </select>
+            <input id="rvQuery" class="grow" type="text" placeholder="搜索 key / 英文原文 / 中文译文…">
+            <label class="switch-inline" style="font-size:12px">
+              <span class="switch"><input type="checkbox" id="rvOnlyFlagged" checked><span class="switch-track"></span></span>
+              仅待复核
+            </label>
+            <button class="btn btn-primary btn-sm" onclick="STATE.rvOffset=0;loadReview()">查询</button>
+          </div>
+
+          <div id="reviewTableWrap"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+            <span class="hint" id="rvPageInfo" style="margin:0">—</span>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-sm" id="rvPrev" onclick="pageReview(-1)">上一页</button>
+              <button class="btn btn-sm" id="rvNext" onclick="pageReview(1)">下一页</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ============ View: Glossary ============ -->
       <section class="view" id="view-glossary">
         <div class="card">
@@ -1703,6 +1780,30 @@
               <textarea id="extra_headers" placeholder='{"HTTP-Referer": "https://example.com"}'></textarea>
             </div>
 
+            <div class="field" style="padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
+              <label class="fld" style="margin-bottom:8px">按范围自动路由通道（单一范围翻译时生效）</label>
+              <div class="grid-3" style="gap:8px">
+                <div>
+                  <div class="hint" style="margin:0 0 4px">任务书 · 长描述</div>
+                  <select id="sp_quests_desc" style="height:30px;font-size:12px">
+                    <option value="">跟随默认</option><option value="openai">openai</option><option value="anthropic">anthropic</option><option value="bing">bing</option><option value="edge">edge</option>
+                  </select>
+                </div>
+                <div>
+                  <div class="hint" style="margin:0 0 4px">Mod · 界面/提示</div>
+                  <select id="sp_mods_ui" style="height:30px;font-size:12px">
+                    <option value="">跟随默认</option><option value="openai">openai</option><option value="anthropic">anthropic</option><option value="bing">bing</option><option value="edge">edge</option>
+                  </select>
+                </div>
+                <div>
+                  <div class="hint" style="margin:0 0 4px">Mod · 物品/方块</div>
+                  <select id="sp_mods_items" style="height:30px;font-size:12px">
+                    <option value="">跟随默认</option><option value="edge">edge</option><option value="bing">bing</option><option value="openai">openai</option><option value="anthropic">anthropic</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div style="display:flex;gap:10px;margin-top:16px">
               <button class="btn btn-primary" onclick="saveConfig()">
                 <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
@@ -1826,6 +1927,26 @@
   </div>
 </div>
 
+<!-- ============== Job Failure Detail Modal ============== -->
+<div class="modal-backdrop" id="jobFailModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="jobFailTitle">任务失败明细</h3>
+      <button class="btn btn-ghost btn-icon" onclick="closeJobFailModal()" title="关闭 (Esc)">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" style="overflow:auto" id="jobFailBody"></div>
+    <div class="modal-foot">
+      <span class="hint" style="margin:0" id="jobFailHint"></span>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm" id="jobFailResumeBtn">继续翻译该整合包</button>
+        <button class="btn btn-primary btn-sm" onclick="closeJobFailModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toasts" id="toasts"></div>
 
 <script>
@@ -1835,6 +1956,7 @@ const VIEWS = {
   workbench: { title: '工作台', sub: '扫描整合包、并发翻译并构建可用汉化补丁' },
   projects:  { title: '项目管理', sub: '按整合包记录汉化进度，支持中断续传与目录重绑' },
   jobs:      { title: '任务记录', sub: '查看历史与进行中的翻译任务状态' },
+  review:    { title: '译文复核', sub: '筛查待复核条目、人工校对、单条重翻与词库导入导出' },
   glossary:  { title: '术语表', sub: '统一模组专名译法，提升 LLM 质检与直译质量' },
   settings:  { title: '模型与通道', sub: '管理 LLM / 必应 / Edge 翻译通道与并发参数' },
 };
@@ -1868,7 +1990,10 @@ const STATE = {
   projects: [],
   jobs: [],
   jobPackFilter: 'all',
-  scopes: ['quests_title', 'quests_desc', 'mods_ui', 'mods_items', 'mods_other'],
+  scopes: ['quests_title', 'quests_desc', 'mods_ui', 'mods_items', 'mods_other', 'docs'],
+  rvOffset: 0,
+  rvLimit: 30,
+  rvTotal: 0,
   glossary: {},
   glossaryDirty: false,
   keySet: false,
@@ -1951,6 +2076,7 @@ function switchView(name) {
   if (name === 'projects') loadProjects();
   if (name === 'jobs') loadJobs();
   if (name === 'glossary' && !Object.keys(STATE.glossary).length) loadGlossary();
+  if (name === 'review') { syncReviewProjectOptions(); loadReview(); }
   if (name === 'settings') loadMcpInfo();
 }
 document.querySelectorAll('#mainNav .nav-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
@@ -2128,6 +2254,11 @@ async function loadConfig() {
   $('pack_name').value = c.pack_name || '整合包汉化补丁';
   $('pack_format').value = c.pack_format || 34;
   $('include_embedded').checked = c.include_embedded_json !== false;
+  const sp = c.scope_providers || {};
+  ['quests_desc', 'mods_ui', 'mods_items'].forEach(k => {
+    const el = $('sp_' + k);
+    if (el) el.value = sp[k] || '';
+  });
   STATE.keySet = !!c.api_key_set;
   STATE.keyMasked = c.api_key || '';
   if (c.extra_headers && Object.keys(c.extra_headers).length) {
@@ -2163,6 +2294,11 @@ function readConfig() {
     pack_name: $('pack_name').value.trim() || '整合包汉化补丁',
     pack_format: parseInt($('pack_format').value, 10) || 34,
     include_embedded_json: $('include_embedded').checked,
+    scope_providers: {
+      ...($('sp_quests_desc')?.value ? { quests_desc: $('sp_quests_desc').value } : {}),
+      ...($('sp_mods_ui')?.value ? { mods_ui: $('sp_mods_ui').value } : {}),
+      ...($('sp_mods_items')?.value ? { mods_items: $('sp_mods_items').value } : {}),
+    },
   };
 }
 
@@ -2409,9 +2545,10 @@ const SCOPE_LIST = [
   { id: 'mods_ui',      label: 'Mod · 界面/提示/配置' },
   { id: 'mods_items',   label: 'Mod · 物品/方块/实体' },
   { id: 'mods_other',   label: 'Mod · 书籍/命令/其他' },
+  { id: 'docs',         label: '手册与指南' },
 ];
 const SCOPE_PRESET_MAP = {
-  all:        ['quests_title', 'quests_desc', 'mods_ui', 'mods_items', 'mods_other'],
+  all:        ['quests_title', 'quests_desc', 'mods_ui', 'mods_items', 'mods_other', 'docs'],
   quests:     ['quests_title', 'quests_desc'],
   mods_ui:    ['mods_ui'],
   mods_items: ['mods_items'],
@@ -2490,7 +2627,8 @@ async function startTranslate() {
   try { cfg = readConfig(); } catch (e) { toast(e.message, 'err'); return; }
 
   const scopes = STATE.scopes.length === SCOPE_LIST.length ? null : [...STATE.scopes];
-  log(scopes ? `正在提交翻译任务（范围：${scopes.join(', ')}）…` : '正在提交翻译任务（全部范围）…');
+  const upgradeFrom = $('upgrade_edge')?.checked ? 'edge' : '';
+  log(scopes ? `正在提交翻译任务（范围：${scopes.join(', ')}${upgradeFrom ? '，升级 edge' : ''}）…` : `正在提交翻译任务（全部范围${upgradeFrom ? '，升级 edge' : ''}）…`);
   setJobUiState('pending');
   const r = await api('/api/translate', {
     path,
@@ -2498,6 +2636,7 @@ async function startTranslate() {
     retranslate: $('retranslate').checked,
     include_embedded_json: $('include_embedded').checked,
     scopes,
+    upgrade_from: upgradeFrom,
     config: cfg,
   });
   if (!r.ok) {
@@ -2862,13 +3001,17 @@ function renderJobsView() {
               <td class="num nowrap ${j.failed ? 'err' : ''}">${fmt(j.failed || 0)}</td>
               <td class="num nowrap">${fmtDur(j.elapsed || 0)}</td>
               <td class="truncate" style="max-width:150px" title="${esc(j.message)}">${esc(j.message || '—')}</td>
-              <td class="nowrap">${
+              <td class="nowrap"><div style="display:flex;gap:5px;align-items:center">${
+                ((j.failed || 0) > 0 || (j.result?.errors || []).length || (j.result?.qa_failures || []).length)
+                  ? `<button class="btn btn-ghost btn-sm" data-fail-job="${esc(j.id)}">明细</button>`
+                  : ''
+              }${
                 j.state === 'running'
                   ? `<button class="btn btn-sm" onclick="switchView('workbench');watch('${esc(j.id)}')">订阅</button>`
                   : (['interrupted', 'stopped', 'error'].includes(j.state) || (j.failed || 0) > 0
                       ? `<button class="btn btn-sm" data-resume-job="${esc(j.path)}">继续</button>`
-                      : '—')
-              }</td>
+                      : (((j.failed || 0) === 0 && !(j.result?.errors || []).length) ? '—' : ''))
+              }</div></td>
             </tr>`).join('')}
         </tbody>
       </table>
@@ -2876,6 +3019,161 @@ function renderJobsView() {
   wrap.querySelectorAll('[data-resume-job]').forEach(btn => {
     btn.addEventListener('click', () => openProjectInWorkbench(btn.dataset.resumeJob, true));
   });
+  wrap.querySelectorAll('[data-fail-job]').forEach(btn => {
+    btn.addEventListener('click', () => openJobFailModal(btn.dataset.failJob));
+  });
+}
+
+function openJobFailModal(jid) {
+  const j = (STATE.jobs || []).find(x => x.id === jid);
+  if (!j) return;
+  const errs = j.result?.errors || [];
+  const qaf = j.result?.qa_failures || [];
+  $('jobFailTitle').textContent = `任务失败明细 · ${jid}`;
+  $('jobFailHint').textContent = `失败 ${fmt(j.failed || 0)} 条 · 错误 ${errs.length} · 质检失败示例 ${qaf.length}`;
+  const blocks = [];
+  if (errs.length) {
+    blocks.push(`<div class="field"><label class="fld">接口 / 运行错误（最多 20 条）</label><div class="console-body" style="height:auto;max-height:180px;background:var(--surface-2);color:var(--err);border:1px solid var(--border);border-radius:8px">${errs.map(e => `<div style="margin-bottom:4px">${esc(e)}</div>`).join('')}</div></div>`);
+  }
+  if (qaf.length) {
+    blocks.push(`<div class="field"><label class="fld">质检未通过条目（最多 50 条）</label><div class="table-wrap"><table class="dt"><thead><tr><th>Key</th><th>原因</th><th>标记</th></tr></thead><tbody>${qaf.map(x => `<tr><td class="mono">${esc(x.key || x.id)}</td><td>${esc(x.reason || '')}</td><td>${esc((x.flags || []).join(', ') || '—')}</td></tr>`).join('')}</tbody></table></div></div>`);
+  }
+  if (!blocks.length) blocks.push('<div class="empty">该任务没有记录详细错误列表（可能为早期记录或仅进程中断）</div>');
+  $('jobFailBody').innerHTML = blocks.join('');
+  $('jobFailResumeBtn').onclick = () => { closeJobFailModal(); openProjectInWorkbench(j.path, true); };
+  $('jobFailModal').classList.add('show');
+}
+function closeJobFailModal() { $('jobFailModal').classList.remove('show'); }
+
+/* ---------------- Review View ---------------- */
+function syncReviewProjectOptions() {
+  const sel = $('rvProject');
+  if (!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">全部整合包</option>' + (STATE.projects || []).map(p =>
+    `<option value="${esc(p.root)}">${esc(p.name)}</option>`
+  ).join('');
+  sel.value = cur;
+}
+
+function pageReview(delta) {
+  const next = STATE.rvOffset + delta * STATE.rvLimit;
+  if (next < 0 || next >= STATE.rvTotal) return;
+  STATE.rvOffset = next;
+  loadReview();
+}
+
+async function loadReview() {
+  const params = new URLSearchParams({
+    limit: String(STATE.rvLimit),
+    offset: String(STATE.rvOffset),
+    only_flagged: $('rvOnlyFlagged').checked ? '1' : '0',
+  });
+  if ($('rvProject').value) params.set('project_root', $('rvProject').value);
+  if ($('rvSource').value) params.set('source', $('rvSource').value);
+  if ($('rvFlag').value) params.set('flag', $('rvFlag').value);
+  if ($('rvProvider').value) params.set('provider', $('rvProvider').value);
+  if ($('rvQuery').value.trim()) params.set('q', $('rvQuery').value.trim());
+
+  const wrap = $('reviewTableWrap');
+  wrap.innerHTML = '<div class="empty">加载中…</div>';
+  const r = await api('/api/translations?' + params.toString());
+  if (!r.ok) { wrap.innerHTML = `<div class="banner err">${esc(r.error || '查询失败')}</div>`; return; }
+
+  STATE.rvTotal = r.total || 0;
+  const rows = r.items || [];
+  const start = STATE.rvTotal ? STATE.rvOffset + 1 : 0;
+  const end = Math.min(STATE.rvTotal, STATE.rvOffset + rows.length);
+  $('rvPageInfo').textContent = `显示 ${fmt(start)}–${fmt(end)} / 共 ${fmt(STATE.rvTotal)} 条`;
+  $('rvPrev').disabled = STATE.rvOffset <= 0;
+  $('rvNext').disabled = STATE.rvOffset + STATE.rvLimit >= STATE.rvTotal;
+
+  if (!rows.length) {
+    wrap.innerHTML = '<div class="empty">没有匹配的译文记录</div>';
+    return;
+  }
+
+  wrap.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px">${rows.map(it => `
+    <div style="border:1px solid var(--border);border-radius:var(--radius-md);padding:11px 13px;background:var(--surface-2)" data-rv-card="${esc(it.id)}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap">
+          <span class="mono" style="font-size:11.5px;font-weight:600;color:var(--text)">${esc(it.ns ? it.ns + ':' : '')}${esc(it.key)}</span>
+          <span class="badge">${esc(it.source || '—')}</span>
+          <span class="badge ${it.origin === 'manual' ? 'badge-ok' : (it.origin === 'kept' ? 'badge-warn' : '')}">${esc(it.origin)} · ${esc(it.provider || '—')}</span>
+          ${it.qa_score != null ? `<span class="badge ${it.qa_score >= 95 ? 'badge-ok' : (it.qa_score >= 80 ? 'badge-warn' : 'badge-err')}">QA ${it.qa_score}</span>` : ''}
+          ${(it.qa_flags || []).map(f => `<span class="badge badge-warn">${esc(f)}</span>`).join('')}
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" data-rv-retrans="${esc(it.id)}">重翻</button>
+          <button class="btn btn-primary btn-sm" data-rv-save="${esc(it.id)}">保存</button>
+        </div>
+      </div>
+      <div class="grid-2" style="gap:10px">
+        <div>
+          <div class="hint" style="margin:0 0 4px">原文（${(it.src_texts || []).length} 段）</div>
+          <div class="mono" style="font-size:12px;line-height:1.5;padding:7px 9px;background:var(--surface);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto">${esc((it.src_texts || []).join('\n---SEG---\n'))}</div>
+        </div>
+        <div>
+          <div class="hint" style="margin:0 0 4px">译文（多段用 <span class="mono">---SEG---</span> 分隔）</div>
+          <textarea data-rv-input="${esc(it.id)}" style="min-height:58px;max-height:140px;font-family:var(--font-sans);font-size:12.5px">${esc((it.dst_texts || []).join('\n---SEG---\n'))}</textarea>
+        </div>
+      </div>
+    </div>`).join('')}</div>`;
+
+  wrap.querySelectorAll('[data-rv-save]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.rvSave;
+      const ta = wrap.querySelector(`[data-rv-input="${id}"]`);
+      const dst = ta.value.split(/\n?---SEG---\n?/);
+      btn.disabled = true;
+      try {
+        const res = await api('/api/translations/update', { id, dst_texts: dst });
+        if (res.ok) { toast('已保存人工校对译文', 'ok'); refreshDbStats(false); loadReview(); }
+        else toast(res.error || '保存失败', 'err');
+      } finally { btn.disabled = false; }
+    });
+  });
+
+  wrap.querySelectorAll('[data-rv-retrans]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.rvRetrans;
+      btn.disabled = true;
+      try {
+        const res = await api('/api/translations/retranslate', { id });
+        if (res.ok) {
+          toast(`已用 ${res.provider} 重翻`, 'ok');
+          const ta = wrap.querySelector(`[data-rv-input="${id}"]`);
+          if (ta) ta.value = (res.dst_texts || []).join('\n---SEG---\n');
+        } else toast(res.error || '重翻失败', 'err');
+      } finally { btn.disabled = false; }
+    });
+  });
+}
+
+function exportTranslations() {
+  const proj = $('rvProject').value;
+  const url = '/api/translations/export' + (proj ? '?project_root=' + encodeURIComponent(proj) : '');
+  window.open(url, '_blank');
+  toast('已开始导出 JSON 词库', 'ok');
+}
+
+async function importTranslationsFile(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const txt = await file.text();
+    const records = JSON.parse(txt);
+    if (!Array.isArray(records)) throw new Error('JSON 顶层必须是数组');
+    const r = await api('/api/translations/import', { records, project_root: $('rvProject').value || '' });
+    if (r.ok) {
+      toast(`成功导入 ${fmt(r.imported)} 条译文`, 'ok');
+      refreshDbStats(false);
+      loadReview();
+    } else toast(r.error || '导入失败', 'err');
+  } catch (e) {
+    toast('导入失败：' + e.message, 'err');
+  }
 }
 
 async function loadJobs() {
@@ -3030,6 +3328,7 @@ async function refreshDbStats(showToast = false) {
   $('dbTrans').textContent = fmt(s.translations);
   $('dbQa').textContent = s.avg_qa != null ? s.avg_qa : '—';
   $('dbFlag').textContent = fmt(s.flagged ?? 0);
+  if ($('navFlagCount')) $('navFlagCount').textContent = fmt(s.flagged ?? 0);
   if (showToast) {
     log(`库内条目 ${fmt(s.items)}、译文 ${fmt(s.translations)}、待复核 ${fmt(s.flagged ?? 0)}、平均质检 ${s.avg_qa ?? '—'}`, 'ok');
     if (s.cache) log(`当前整合包缓存覆盖 ${fmt(s.cache.translated)}/${fmt(s.cache.items)}（${s.cache.percent}%）`);
@@ -3042,6 +3341,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     closeBrowser();
     closeGlossaryJson();
+    closeJobFailModal();
   }
 });
 

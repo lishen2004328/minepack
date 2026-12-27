@@ -96,6 +96,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({'ok': True, 'stats': service.stats(arg('path') or None)})
             if u.path == '/api/projects':
                 return self.json({'ok': True, 'projects': service.list_projects()})
+            if u.path == '/api/translations':
+                res = service.review_translations(
+                    project_root=arg('project_root') or None,
+                    only_flagged=arg('only_flagged') in ('1', 'true', 'yes'),
+                    flag=arg('flag') or None,
+                    origin=arg('origin') or None,
+                    provider=arg('provider') or None,
+                    q=arg('q') or None,
+                    source=(arg('source') or None),
+                    limit=int(arg('limit', '50') or 50),
+                    offset=int(arg('offset', '0') or 0),
+                )
+                return self.json({'ok': True, **res})
+            if u.path == '/api/translations/export':
+                data = service.export_translations(arg('project_root') or None)
+                body = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json; charset=utf-8')
+                self.send_header('Content-Disposition', 'attachment; filename="minepack-translations.json"')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if u.path == '/api/fs/list':
                 return self.list_dir(arg('path') or str(Path.home()))
             if u.path == '/api/glossary':
@@ -157,7 +180,8 @@ class Handler(BaseHTTPRequestHandler):
                                          bool(data.get('retranslate')),
                                          data.get('config'),
                                          data.get('include_embedded_json'),
-                                         data.get('scopes'))
+                                         data.get('scopes'),
+                                         str(data.get('upgrade_from') or ''))
                 return self.json({'ok': True, 'job': snap})
             if u.path == '/api/job/stop':
                 job = service.manager().get(data.get('id') or '')
@@ -199,6 +223,18 @@ class Handler(BaseHTTPRequestHandler):
                     removed = service.delete_project(root)
                     return self.json({'ok': True, 'removed': removed})
                 return self.err(f'未知操作: {action}')
+            if u.path == '/api/translations/update':
+                return self.json(service.update_translation(
+                    str(data.get('id') or '').strip(),
+                    data.get('dst_texts') or []))
+            if u.path == '/api/translations/retranslate':
+                return self.json(service.retranslate_one(
+                    str(data.get('id') or '').strip(),
+                    data.get('config')))
+            if u.path == '/api/translations/import':
+                return self.json(service.import_translations(
+                    data.get('records') or [],
+                    str(data.get('project_root') or '')))
             if u.path == '/api/glossary':
                 g = data.get('glossary') or {}
                 target = service.GLOSSARY_PATH

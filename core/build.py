@@ -7,7 +7,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import qjson5, snbt
+from . import adapters, qjson5, snbt
 
 
 def _pack_mcmeta(desc: str, pack_format: int) -> str:
@@ -131,9 +131,19 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
                         shutil.copytree(zh_dir, backup)
                         report['quests']['backup'] = str(backup)
                     shutil.rmtree(zh_dir)
-                qjson5.write_zh_cn(en_dir, zh_dir, quest_tr)
+                shutil.copytree(out_mirror, zh_dir)
                 report['files'].append(str(zh_dir))
             report['quests'].update({'format': 'json5', **stat})
+
+    # ---------- 4. 扩展适配器：Patchouli 手册 & GuideME/AE2 指南 ----------
+    p_rep = adapters.build_patchouli(root, translations, out_dir, install=install)
+    if p_rep:
+        report['patchouli'] = p_rep
+        report['files'].append(p_rep['out'])
+    g_rep = adapters.build_guides(root, translations, out_dir, install=install)
+    if g_rep:
+        report['guides'] = g_rep
+        report['files'].append(g_rep['out'])
 
     report['finished'] = time.strftime('%Y-%m-%d %H:%M:%S')
     (out_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')

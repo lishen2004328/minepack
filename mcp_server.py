@@ -52,12 +52,13 @@ TOOLS = [
                 'retranslate': {'type': 'boolean', 'description': '忽略已有译文强制重翻'},
                 'include_embedded_json': {'type': 'boolean', 'description': '是否包含内嵌 JSON 文本组件的任务书条目'},
                 'scopes': {
-                    'description': '可选翻译范围（数组或逗号分隔字符串）：quests, mods, quests_title, quests_desc, mods_ui, mods_items, mods_other',
+                    'description': '可选翻译范围（数组或逗号分隔字符串）：quests, mods, quests_title, quests_desc, mods_ui, mods_items, mods_other, docs',
                     'oneOf': [
                         {'type': 'array', 'items': {'type': 'string'}},
                         {'type': 'string'},
                     ],
                 },
+                'upgrade_from': {'type': 'string', 'description': '可选：只重翻指定旧通道（如 edge）译出的条目，用于 LLM 精翻升级'},
                 'config': {'type': 'object', 'description': '临时覆盖模型配置：provider/base_url/api_key/model/region/proxy/concurrency/batch_chars/batch_items 等'},
             },
             'required': ['path'],
@@ -213,6 +214,7 @@ def call_tool(name: str, args: dict) -> dict:
             args.get('config'),
             inc if inc is None else bool(inc),
             args.get('scopes'),
+            str(args.get('upgrade_from') or ''),
         )
         return text_result(snap)
 

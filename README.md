@@ -1,4 +1,6 @@
-# minepack v1.3
+# minepack v1.4
+
+<p align="left"><img src="assets/minepack.png" width="76" alt="minepack icon" /></p>
 
 把 Minecraft 整合包里**几万条英文**（模组语言文件 + FTB Quests 任务书）交给任意 LLM 一键翻成中文，并直接产出可用的汉化资源包。
 
@@ -379,6 +381,6 @@ pywebview 在 Windows 上建窗用的是物理像素，但 WebView2 报的 `inne
 
 ## 下一步
 
-1. **PyInstaller 单文件打包**：`service.py` 里的 `_MEIPASS` 只读资源 / exe 旁可写目录已经接好，还差打包脚本和 `--noconsole` 下的日志兜底。
-2. 更多格式适配器：Patchouli 手册、AE2 指南、KubeJS 文案（这些不走 lang 文件，得各自解析）。
-3. 译文复核视图：把 `qa_flags` 非空的条目在 Web 里列出来，人工改一条就写回库。
+1. **更多格式适配器深化**：支持 JAR 内置 Patchouli 手册 / GuideME 指南与 KubeJS 脚本字符串提取。
+2. **自定义提示词模板编辑器**：按整合包类型（科技/魔法/RPG）管理 system prompt 与术语包。
+3. **版本更新与自动检查**：启动时可选检查 GitHub Release 新版本。

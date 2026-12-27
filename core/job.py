@@ -141,14 +141,15 @@ class JobManager:
 
 
 def start_translate(mgr: JobManager, path: str, items: list, cfg: llm.LLMConfig,
-                    limit: int = 0, retranslate: bool = False) -> Job:
+                    limit: int = 0, retranslate: bool = False,
+                    upgrade_from: str = '') -> Job:
     job = mgr.create('translate', path)
     head = items[:limit] if limit else items
     job.total = len(head)
     job.chars_total = sum(sum(len(t) for t in it['texts']) for it in head)
     mgr.persist(job, force=True)
     t = threading.Thread(target=_run_translate,
-                         args=(mgr, job, items, cfg, limit, retranslate), daemon=True)
+                         args=(mgr, job, items, cfg, limit, retranslate, upgrade_from), daemon=True)
     t.start()
     return job
 
@@ -184,7 +185,7 @@ def _kept_original(it, texts: list[str]) -> bool:
 
 
 def _run_translate(mgr: JobManager, job: Job, items: list, cfg: llm.LLMConfig,
-                   limit: int, retranslate: bool) -> None:
+                   limit: int, retranslate: bool, upgrade_from: str = '') -> None:
     store = mgr.store_for(job.path)
     job.state = 'running'
     job.message = '准备中'
@@ -199,7 +200,13 @@ def _run_translate(mgr: JobManager, job: Job, items: list, cfg: llm.LLMConfig,
 
     try:
         head = items[:limit] if limit else list(items)
-        pending = head if retranslate else [it for it in head if store.lookup(it) is None]
+        if retranslate:
+            pending = head
+        elif upgrade_from:
+            pmap = store.provider_map()
+            pending = [it for it in head if store.lookup(it) is None or pmap.get(it['id']) == upgrade_from]
+        else:
+            pending = [it for it in head if store.lookup(it) is None]
         skipped_cached = len(head) - len(pending)
         job.total = len(pending)
         job.chars_total = sum(sum(len(t) for t in it['texts']) for it in pending)

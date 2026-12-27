@@ -62,7 +62,8 @@ def cmd_translate(args):
 
 def cmd_build(args):
     rep = service.build_pack(args.path, out_dir=args.out_dir, pack_name=args.pack_name,
-                             install=not args.no_install, write_kubejs=not args.no_kubejs)
+                             install=not args.no_install, write_kubejs=not args.no_kubejs,
+                             bilingual=args.bilingual)
     jprint(rep)
 
 
@@ -118,6 +119,8 @@ def main():
     p.add_argument('--pack-name', dest='pack_name')
     p.add_argument('--no-install', action='store_true', help='只生成到输出目录，不装回实例')
     p.add_argument('--no-kubejs', action='store_true')
+    p.add_argument('--bilingual', choices=['off', 'auto', 'paren', 'newline', 'en_first'],
+                   default=None, help='中英对照版输出模式（无需重翻，秒级切换）')
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser('restore', help='还原整合包实例到汉化安装前状态（保留本地译文库）')

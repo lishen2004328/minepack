@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import time
 import zipfile
@@ -12,6 +13,50 @@ from . import adapters, qjson5, snbt
 
 MANIFEST_NAME = 'install_manifest.json'
 BACKUP_DIR_NAME = 'backups'
+BILINGUAL_MODES = ('off', 'auto', 'paren', 'newline', 'en_first')
+_LATIN_RE = re.compile(r'[A-Za-z]')
+_FMT_SPEC_RE = re.compile(r'%(?:\d+\$)?[-#+0,(]*\d*(?:\.\d+)?[a-zA-Z]|\{[A-Za-z0-9_.]{1,40}\}')
+_STRUCTURAL_RE = re.compile(r'^\s*\{(?:@[A-Za-z_]+|[A-Za-z_]+\\?:[^{}\n]*)\}\s*$')
+
+
+def normalize_bilingual(mode: str | bool | None) -> str:
+    if mode is True:
+        return 'auto'
+    if not mode or mode is False:
+        return 'off'
+    m = str(mode).strip().lower()
+    return m if m in BILINGUAL_MODES else 'off'
+
+
+def format_bilingual(src: str, dst: str, mode: str, gray: str = '§7') -> str:
+    """将译文与原文拼成中英对照格式；自动跳过占位符、结构标签与未变化词条。"""
+    m = normalize_bilingual(mode)
+    if m == 'off':
+        return dst
+    s = (src or '').strip()
+    d = (dst or '').strip()
+    if not s or not d:
+        return dst
+    if s.lower() == d.lower() or s in d:
+        return dst
+    if not _LATIN_RE.search(s):
+        return dst
+    if _STRUCTURAL_RE.match(s) or _FMT_SPEC_RE.search(s):
+        return dst
+    if '<' in s and '>' in s:
+        return dst
+    if '$(' in s:
+        return dst
+    multiline = ('\n' in s) or ('\n' in d)
+    if m == 'auto':
+        return f'{d}\n{gray}{s}' if (multiline or len(s) > 36) else f'{d} ({s})'
+    if m == 'paren':
+        return f'{d}\n{gray}{s}' if multiline else f'{d} ({s})'
+    if m == 'newline':
+        return f'{d}\n{gray}{s}'
+    if m == 'en_first':
+        return f'{s}\n{gray}{d}' if multiline else f'{s} / {d}'
+    return dst
 
 
 def _pack_mcmeta(desc: str, pack_format: int) -> str:
@@ -188,8 +233,10 @@ class _BackupTracker:
 def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
           pack_name: str = '整合包汉化补丁', pack_format: int = 34,
           install: bool = True, write_kubejs: bool = True,
-          target_lang: str = 'zh_cn', enable_options: bool = False) -> dict:
+          target_lang: str = 'zh_cn', enable_options: bool = False,
+          bilingual: str | bool | None = 'off') -> dict:
     lang = (target_lang or 'zh_cn').lower()
+    bi_mode = normalize_bilingual(bilingual)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     root = Path(scan_result['path'])
@@ -197,7 +244,7 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
         install = False
     tracker = _BackupTracker(root, out_dir, pack_name, lang) if install else None
     items = scan_result['items']
-    report = {'pack_name': pack_name, 'target_lang': lang, 'mods': {}, 'quests': {}, 'files': [], 'warnings': []}
+    report = {'pack_name': pack_name, 'target_lang': lang, 'bilingual': bi_mode, 'mods': {}, 'quests': {}, 'files': [], 'warnings': []}
 
     # ---------- 1. mods：按命名空间合并 ----------
     by_ns: dict[str, dict[str, str]] = {}
@@ -211,6 +258,9 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
         val = tr[0]
         if not val.strip():
             continue
+        if bi_mode != 'off':
+            src_txt = (it.get('texts') or [''])[0]
+            val = format_bilingual(src_txt, val, bi_mode, gray='§7')
         by_ns.setdefault(it['ns'], {})[it['key']] = val
         mod_done += 1
     report['mods'] = {'namespaces': len(by_ns), 'keys': mod_done}
@@ -269,7 +319,14 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
                 continue
             tr = translations.get(it['id'])
             if tr:
-                quest_tr[it['key']] = tr
+                if bi_mode != 'off':
+                    srcs = it.get('texts') or []
+                    quest_tr[it['key']] = [
+                        format_bilingual(srcs[i], tr[i], bi_mode, gray='&7') if i < len(srcs) else tr[i]
+                        for i in range(len(tr))
+                    ]
+                else:
+                    quest_tr[it['key']] = tr
         new_text, done, skipped = snbt.rebuild(src, entries, quest_tr)
         dst = quests_file.with_name('zh_cn.snbt')
         out_copy = out_dir / 'zh_cn.snbt'
@@ -295,7 +352,14 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
                     continue
                 tr = translations.get(it['id'])
                 if tr:
-                    quest_tr[it['key']] = tr
+                    if bi_mode != 'off':
+                        srcs = it.get('texts') or []
+                        quest_tr[it['key']] = [
+                            format_bilingual(srcs[i], tr[i], bi_mode, gray='&7') if i < len(srcs) else tr[i]
+                            for i in range(len(tr))
+                        ]
+                    else:
+                        quest_tr[it['key']] = tr
 
             out_mirror = out_dir / 'quests_zh_cn'
             if out_mirror.exists():

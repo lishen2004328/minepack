@@ -64,6 +64,7 @@ _DEFAULT_CONFIG = {
     'pack_name': '整合包汉化补丁',
     'pack_format': 34,
     'enable_options': False,
+    'bilingual': 'off',
     'qa_enabled': True,
     'scope_providers': {},
 }
@@ -493,7 +494,8 @@ def import_translations(records: list[dict], project_root: str = '') -> dict:
 
 def build_pack(path: str, out_dir: str | None = None, pack_name: str | None = None,
                pack_format: int = 34, install: bool = True, write_kubejs: bool = True,
-               target_lang: str | None = None, enable_options: bool | None = None) -> dict:
+               target_lang: str | None = None, enable_options: bool | None = None,
+               bilingual: str | bool | None = None) -> dict:
     cfg = load_config()
     res = get_scan(path, bool(cfg.get('include_embedded_json')), include_covered=True)
     store = store_for(path)
@@ -502,11 +504,13 @@ def build_pack(path: str, out_dir: str | None = None, pack_name: str | None = No
         raise ValueError('还没有任何译文，先跑翻译')
     out = Path(out_dir) if out_dir else (OUTPUT / Path(path).stem)
     name = pack_name or cfg.get('pack_name') or '整合包汉化补丁'
+    bi = bilingual if bilingual is not None else cfg.get('bilingual', 'off')
     report = builder.build(res, trans, out, pack_name=name,
                            pack_format=int(pack_format or cfg.get('pack_format') or 34),
                            install=install, write_kubejs=write_kubejs,
                            target_lang=target_lang or cfg.get('target_lang') or 'zh_cn',
-                           enable_options=bool(enable_options if enable_options is not None else cfg.get('enable_options')))
+                           enable_options=bool(enable_options if enable_options is not None else cfg.get('enable_options')),
+                           bilingual=bi)
     # 覆盖率口径：分母 = 本轮 build 拿到的候选条目（已是「非官方自带汉化」的全部键）
     total = len(res.get('items') or [])
     applied = report.get('mods', {}).get('keys', 0) + report.get('quests', {}).get('keys', 0) \

@@ -103,6 +103,8 @@ TOOLS = [
                 'pack_format': {'type': 'integer'},
                 'install': {'type': 'boolean', 'description': '是否直接装回实例（默认 true）'},
                 'write_kubejs': {'type': 'boolean'},
+                'bilingual': {'type': 'string', 'enum': ['off', 'auto', 'paren', 'newline', 'en_first'],
+                              'description': '中英对照版模式（off=纯译文，auto=智能对照，paren=括号，newline=换行，en_first=英中）'},
             },
             'required': ['path'],
         },
@@ -269,7 +271,8 @@ def call_tool(name: str, args: dict) -> dict:
             pack_name=args.get('pack_name') or None,
             pack_format=int(args.get('pack_format') or service.load_config().get('pack_format') or 34),
             install=bool(args.get('install', True)),
-            write_kubejs=bool(args.get('write_kubejs', True)))
+            write_kubejs=bool(args.get('write_kubejs', True)),
+            bilingual=args.get('bilingual'))
         return text_result(rep)
 
     if name == 'restore_pack':

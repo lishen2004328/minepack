@@ -1527,6 +1527,18 @@
               </div>
             </div>
 
+            <div class="field">
+              <label class="fld" for="bilingual">输出对照模式（无需重翻，随时切换重建）</label>
+              <select id="bilingual">
+                <option value="off">纯译文（默认）</option>
+                <option value="auto">中英对照 · 智能（短名括号 / 长文换行）</option>
+                <option value="paren">中英对照 · 括号：中文 (English)</option>
+                <option value="newline">中英对照 · 换行：中文 / 灰色原文</option>
+                <option value="en_first">中英对照 · 英中：English / 中文</option>
+              </select>
+              <div class="hint" style="margin-top:4px">作用于模组语言文件与 FTB 任务书，自动跳过 %s 等占位符与结构标签。</div>
+            </div>
+
             <label class="switch-row">
               <div class="switch-meta">
                 <div class="switch-label">直接装回实例</div>
@@ -2389,6 +2401,7 @@ async function loadConfig() {
   $('pack_format').value = c.pack_format || 34;
   $('include_embedded').checked = c.include_embedded_json !== false;
   if ($('enable_options')) $('enable_options').checked = !!c.enable_options;
+  if ($('bilingual')) $('bilingual').value = c.bilingual || 'off';
   if ($('target_lang')) $('target_lang').value = c.target_lang || 'zh_cn';
   if ($('prompt_preset')) $('prompt_preset').value = c.prompt_preset || 'default';
   if ($('system_prompt')) $('system_prompt').value = c.system_prompt || '';
@@ -2433,6 +2446,7 @@ function readConfig() {
     pack_format: parseInt($('pack_format').value, 10) || 34,
     include_embedded_json: $('include_embedded').checked,
     enable_options: !!$('enable_options')?.checked,
+    bilingual: $('bilingual')?.value || 'off',
     target_lang: $('target_lang')?.value || 'zh_cn',
     prompt_preset: $('prompt_preset')?.value || 'default',
     system_prompt: $('system_prompt')?.value.trim() || '',
@@ -2930,6 +2944,7 @@ async function doBuild() {
       install: $('install').checked,
       write_kubejs: $('write_kubejs').checked,
       enable_options: !!$('enable_options')?.checked,
+      bilingual: $('bilingual')?.value || 'off',
       target_lang: $('target_lang')?.value || 'zh_cn',
     });
     if (!r.ok) {
@@ -2952,7 +2967,8 @@ async function doBuild() {
       </div>
       <div class="file-list">${filesHtml}</div>`;
     $('buildResult').querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copyText(b.dataset.copy, '路径已复制')));
-    log(`汉化包构建完成：${fmt(rep.mods?.keys ?? 0)} 个模组键，${(rep.files || []).length} 个产物`, 'ok');
+    const biLabel = { off: '纯译文', auto: '智能对照', paren: '括号对照', newline: '换行对照', en_first: '英中对照' }[rep.bilingual || 'off'] || '纯译文';
+    log(`汉化包构建完成（${biLabel}）：${fmt(rep.mods?.keys ?? 0)} 个模组键，${(rep.files || []).length} 个产物`, 'ok');
     toast('汉化包生成成功', 'ok');
     updateStepper();
   } finally {

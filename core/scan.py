@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -13,6 +14,11 @@ from . import adapters, qjson5, snbt
 
 LATIN_RE = re.compile(r'[A-Za-z]')
 LANG_IN_JAR = re.compile(r'^assets/([^/]+)/lang/en_us\.json$')
+LANG_LEGACY_IN_JAR = re.compile(r'^assets/([^/]+)/lang/en_us\.lang$')
+ZH_IN_JAR = re.compile(r'^assets/([^/]+)/lang/zh_cn\.(json|lang)$')
+NESTED_JAR_RE = re.compile(r'^META-INF/(?:jarjar|jars)/.+\.jar$', re.IGNORECASE)
+_MAX_NESTED_JAR_BYTES = 64 * 1024 * 1024
+_MAX_NESTED_DEPTH = 3
 
 UI_PREFIXES = frozenset({
     'gui', 'screen', 'menu', 'container', 'button', 'tooltip', 'config',
@@ -175,6 +181,76 @@ def _read_zip_text(zf: zipfile.ZipFile, name: str) -> str:
     return zf.read(name).decode('utf-8-sig', errors='replace')
 
 
+def _merge_en(en_by_ns: dict[str, tuple[dict[str, str], str]], ns: str, en: dict[str, str], origin: str, override: bool = False) -> None:
+    if not en:
+        return
+    if ns not in en_by_ns:
+        en_by_ns[ns] = (dict(en), origin)
+        return
+    cur = en_by_ns[ns][0]
+    if override:
+        merged = dict(cur)
+        merged.update(en)
+        en_by_ns[ns] = (merged, en_by_ns[ns][1])
+    else:
+        for k, v in en.items():
+            cur.setdefault(k, v)
+
+
+def _scan_jar_archive(
+    zf: zipfile.ZipFile,
+    label: str,
+    en_by_ns: dict[str, tuple[dict[str, str], str]],
+    add_covered,
+    jar_zh: dict[str, set[str]],
+    warnings: list[str],
+    depth: int = 0,
+) -> None:
+    """扫描单个 JAR（及递归扫描 META-INF/jarjar 与 META-INF/jars 内嵌 JAR）的语言文件。"""
+    names = zf.namelist()
+    for name in names:
+        m = LANG_IN_JAR.match(name)
+        if m:
+            ns = m.group(1)
+            try:
+                en = load_lang(_read_zip_text(zf, name))
+            except Exception as exc:
+                warnings.append(f'{label}: 读取 en_us 失败（{exc}）')
+                continue
+            _merge_en(en_by_ns, ns, en, f'{label}!{name}')
+            continue
+        ml = LANG_LEGACY_IN_JAR.match(name)
+        if ml:
+            ns = ml.group(1)
+            en_l = load_legacy_lang(_read_zip_text(zf, name))
+            _merge_en(en_by_ns, ns, en_l, f'{label}!{name}')
+            continue
+        mz = ZH_IN_JAR.match(name)
+        if mz:
+            ns, ext = mz.group(1), mz.group(2)
+            zh_text = _read_zip_text(zf, name)
+            zh = load_lang(zh_text) if ext == 'json' else load_legacy_lang(zh_text)
+            if zh:
+                add_covered(ns, zh.keys())
+                jar_zh.setdefault(ns, set()).update(zh.keys())
+
+    if depth >= _MAX_NESTED_DEPTH:
+        return
+    for name in names:
+        if not NESTED_JAR_RE.match(name):
+            continue
+        try:
+            info = zf.getinfo(name)
+            if info.file_size > _MAX_NESTED_JAR_BYTES:
+                warnings.append(f'{label}!{name}: 内嵌 JAR 超过大小限制，已跳过')
+                continue
+            raw = zf.read(name)
+            with zipfile.ZipFile(io.BytesIO(raw)) as inner:
+                _scan_jar_archive(inner, f'{label}!{name}', en_by_ns, add_covered, jar_zh, warnings, depth + 1)
+        except (zipfile.BadZipFile, OSError, KeyError, RuntimeError) as exc:
+            warnings.append(f'{label}!{name}: 读取内嵌 JAR 失败（{exc}）')
+
+
 def scan_pack(root: str, include_embedded_json: bool = False, include_covered: bool = False) -> dict:
     """扫描整合包。
 
@@ -209,43 +285,7 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
     for jar in jars:
         try:
             with zipfile.ZipFile(jar) as zf:
-                names = zf.namelist()
-                for name in names:
-                    m = LANG_IN_JAR.match(name)
-                    if not m:
-                        continue
-                    ns = m.group(1)
-                    try:
-                        en = load_lang(_read_zip_text(zf, name))
-                    except Exception as exc:              # 坏包不影响整体
-                        warnings.append(f'{jar.name}: 读取 en_us 失败（{exc}）')
-                        continue
-                    if en:
-                        en_by_ns.setdefault(ns, (en, f'{jar.name}!{name}'))
-                    zh_name = f'assets/{ns}/lang/zh_cn.json'
-                    if zh_name in names:
-                        zh = load_lang(_read_zip_text(zf, zh_name))
-                        add_covered(ns, zh.keys())
-                        jar_zh.setdefault(ns, set()).update(zh.keys())
-                # 兼容旧版 key=value 格式的 assets/<ns>/lang/en_us.lang
-                for name in names:
-                    ml = re.match(r'^assets/([^/]+)/lang/en_us\.lang$', name)
-                    if not ml:
-                        continue
-                    ns = ml.group(1)
-                    en_l = load_legacy_lang(_read_zip_text(zf, name))
-                    if en_l:
-                        if ns in en_by_ns:
-                            merged = dict(en_l)
-                            merged.update(en_by_ns[ns][0])
-                            en_by_ns[ns] = (merged, en_by_ns[ns][1])
-                        else:
-                            en_by_ns[ns] = (en_l, f'{jar.name}!{name}')
-                    zh_l_name = f'assets/{ns}/lang/zh_cn.lang'
-                    if zh_l_name in names:
-                        zh_l = load_legacy_lang(_read_zip_text(zf, zh_l_name))
-                        add_covered(ns, zh_l.keys())
-                        jar_zh.setdefault(ns, set()).update(zh_l.keys())
+                _scan_jar_archive(zf, jar.name, en_by_ns, add_covered, jar_zh, warnings)
         except zipfile.BadZipFile:
             warnings.append(f'{jar.name}: 不是有效的 zip')
 
@@ -444,31 +484,25 @@ def scan_single_jar(jar_path: str, include_embedded_json: bool = True) -> dict:
         raise FileNotFoundError(f'文件不存在：{jar_path}')
     items: list[Item] = []
     warnings: list[str] = []
-    en_ns = set()
-    mod_total = mod_todo = 0
+    en_by_ns: dict[str, tuple[dict[str, str], str]] = {}
+    jar_zh: dict[str, set[str]] = {}
+    covered: dict[str, set[str]] = {}
+
+    def add_covered(ns: str, keys):
+        covered.setdefault(ns, set()).update(keys)
+
     with zipfile.ZipFile(jp) as zf:
-        names = zf.namelist()
-        for name in names:
-            m = LANG_IN_JAR.match(name)
-            if not m:
+        _scan_jar_archive(zf, jp.name, en_by_ns, add_covered, jar_zh, warnings)
+    en_ns = set(en_by_ns.keys())
+    mod_total = mod_todo = 0
+    for ns, (en, origin) in sorted(en_by_ns.items()):
+        zh_set = covered.get(ns, set())
+        for k, v in en.items():
+            mod_total += 1
+            if k in zh_set or not LATIN_RE.search(v) or snbt.has_cjk(v):
                 continue
-            ns = m.group(1)
-            en_ns.add(ns)
-            try:
-                en = load_lang(_read_zip_text(zf, name))
-            except Exception as exc:
-                warnings.append(f'{name}: {exc}')
-                continue
-            zh_set = set()
-            zh_name = f'assets/{ns}/lang/zh_cn.json'
-            if zh_name in names:
-                zh_set = set(load_lang(_read_zip_text(zf, zh_name)).keys())
-            for k, v in en.items():
-                mod_total += 1
-                if k in zh_set or not LATIN_RE.search(v) or snbt.has_cjk(v):
-                    continue
-                mod_todo += 1
-                items.append(Item(item_id('mods', ns, k), 'mods', ns, k, 'json', [v], f'{jp.name}!{name}'))
+            mod_todo += 1
+            items.append(Item(item_id('mods', ns, k), 'mods', ns, k, 'json', [v], origin))
     doc_items, doc_meta = adapters.scan_jar_docs([jp])
     seen = {it.id for it in items}
     for d in doc_items:

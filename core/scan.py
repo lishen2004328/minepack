@@ -19,6 +19,7 @@ UI_PREFIXES = frozenset({
     'options', 'key', 'hud', 'jei', 'rei', 'emi', 'jade', 'waila', 'top',
     'title', 'text', 'message', 'advancement', 'advancements', 'subtitle',
     'description', 'stat', 'stats', 'narration', 'controls', 'toast',
+    'skill', 'skills', 'shopkeeper', 'talent', 'talents',
 })
 
 ITEM_PREFIXES = frozenset({
@@ -230,10 +231,26 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
             except zipfile.BadZipFile:
                 warnings.append(f'{rp.name}: 不是有效的 zip')
 
-    # kubejs 注入的语言文件
+    # kubejs 注入的语言文件：zh_cn 记为已覆盖，en_us 合并进待译池（覆盖 jar 同名键）
     if kubejs_lang.exists():
         for f in kubejs_lang.glob('*/lang/zh_cn.json'):
             add_covered(f.parent.parent.name, load_lang(f.read_text(encoding='utf-8-sig', errors='replace')).keys())
+        for f in sorted(kubejs_lang.glob('*/lang/en_us.json')):
+            ns = f.parent.parent.name
+            try:
+                kj_en = load_lang(f.read_text(encoding='utf-8-sig', errors='replace'))
+            except Exception as exc:
+                warnings.append(f'{f}: 读取 en_us 失败（{exc}）')
+                continue
+            if not kj_en:
+                continue
+            origin = f'kubejs/assets/{ns}/lang/en_us.json'
+            if ns in en_by_ns:
+                merged = dict(en_by_ns[ns][0])
+                merged.update(kj_en)
+                en_by_ns[ns] = (merged, en_by_ns[ns][1])
+            else:
+                en_by_ns[ns] = (kj_en, origin)
 
     # ---------- 2. mods 待译条目 ----------
     mod_keys_total = mod_keys_todo = 0

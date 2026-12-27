@@ -319,13 +319,28 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
     else:
         warnings.append('未找到 config/ftbquests/quests/lang/en_us.snbt 或 lang/en_us/ 目录（该整合包可能没有任务书）')
 
-    # ---------- 4. 扩展适配器：Patchouli 手册 & GuideME/AE2 指南 ----------
+    # ---------- 4. 扩展适配器：Patchouli 手册 & GuideME/AE2 指南 & KubeJS 脚本 ----------
     patch_items, patch_meta = adapters.scan_patchouli(base)
+    seen_ids = {it.id for it in items}
     for d in patch_items:
-        items.append(Item(**d))
+        if d['id'] not in seen_ids:
+            items.append(Item(**d))
+            seen_ids.add(d['id'])
     guide_items, guide_meta = adapters.scan_guides(base)
     for d in guide_items:
-        items.append(Item(**d))
+        if d['id'] not in seen_ids:
+            items.append(Item(**d))
+            seen_ids.add(d['id'])
+    jar_doc_items, jar_doc_meta = adapters.scan_jar_docs(jars)
+    for d in jar_doc_items:
+        if d['id'] not in seen_ids:
+            items.append(Item(**d))
+            seen_ids.add(d['id'])
+    kjs_items, kjs_meta = adapters.scan_kubejs_scripts(base)
+    for d in kjs_items:
+        if d['id'] not in seen_ids:
+            items.append(Item(**d))
+            seen_ids.add(d['id'])
 
     chars = sum(sum(len(t) for t in it.texts) for it in items)
 
@@ -345,12 +360,75 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
             'desc_to_translate': quest_desc_todo,
             'desc_total': quest_desc_total,
         },
-        'patchouli': patch_meta,
-        'guides': guide_meta,
+        'patchouli': {**patch_meta, 'jar_files': jar_doc_meta['jar_patchouli_files']},
+        'guides': {**guide_meta, 'jar_files': jar_doc_meta['jar_guide_files']},
+        'kubejs_scripts': kjs_meta,
         'items': items,
         'item_count': len(items),
         'char_count': chars,
         'scopes': scope_counts(items),
         'skipped_embedded_json': embedded_json_keys,
+        'warnings': warnings,
+    }
+
+
+def scan_single_jar(jar_path: str, include_embedded_json: bool = True) -> dict:
+    """扫描单个 .jar 或包含 assets/*/lang/en_us.json 的 .zip 压缩包（免完整实例目录）。"""
+    jp = Path(jar_path)
+    if not jp.is_file():
+        raise FileNotFoundError(f'文件不存在：{jar_path}')
+    items: list[Item] = []
+    warnings: list[str] = []
+    en_ns = set()
+    mod_total = mod_todo = 0
+    with zipfile.ZipFile(jp) as zf:
+        names = zf.namelist()
+        for name in names:
+            m = LANG_IN_JAR.match(name)
+            if not m:
+                continue
+            ns = m.group(1)
+            en_ns.add(ns)
+            try:
+                en = load_lang(_read_zip_text(zf, name))
+            except Exception as exc:
+                warnings.append(f'{name}: {exc}')
+                continue
+            zh_set = set()
+            zh_name = f'assets/{ns}/lang/zh_cn.json'
+            if zh_name in names:
+                zh_set = set(load_lang(_read_zip_text(zf, zh_name)).keys())
+            for k, v in en.items():
+                mod_total += 1
+                if k in zh_set or not LATIN_RE.search(v) or snbt.has_cjk(v):
+                    continue
+                mod_todo += 1
+                items.append(Item(item_id('mods', ns, k), 'mods', ns, k, 'json', [v], f'{jp.name}!{name}'))
+    doc_items, doc_meta = adapters.scan_jar_docs([jp])
+    seen = {it.id for it in items}
+    for d in doc_items:
+        if d['id'] not in seen:
+            items.append(Item(**d))
+            seen.add(d['id'])
+    chars = sum(sum(len(t) for t in it.texts) for it in items)
+    return {
+        'path': str(jp),
+        'single_file': True,
+        'jars': 1,
+        'namespaces': len(en_ns),
+        'resourcepacks': [],
+        'mods': {
+            'keys_total': mod_total,
+            'keys_todo': mod_todo,
+            'coverage': round(100 * (mod_total - mod_todo) / mod_total, 1) if mod_total else 0.0,
+        },
+        'quests': {'entries_to_translate': 0, 'desc_to_translate': 0, 'desc_total': 0},
+        'patchouli': {'books': 0, 'files': 0, 'jar_files': doc_meta['jar_patchouli_files']},
+        'guides': {'guides': 0, 'files': 0, 'jar_files': doc_meta['jar_guide_files']},
+        'items': items,
+        'item_count': len(items),
+        'char_count': chars,
+        'scopes': scope_counts(items),
+        'skipped_embedded_json': 0,
         'warnings': warnings,
     }

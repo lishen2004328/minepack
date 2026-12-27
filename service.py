@@ -57,10 +57,13 @@ _DEFAULT_CONFIG = {
     'max_output_tokens': 8000,
     'extra_headers': {},
     'system_prompt': '',
+    'prompt_preset': 'default',
+    'target_lang': 'zh_cn',
     'last_pack': '',
     'include_embedded_json': True,
     'pack_name': '整合包汉化补丁',
     'pack_format': 34,
+    'enable_options': False,
     'qa_enabled': True,
     'scope_providers': {},
 }
@@ -141,12 +144,7 @@ def public_config(cfg: dict | None = None) -> dict:
 # ---------------- 扫描 ----------------
 def get_scan(path: str, include_embedded_json: bool | None = None, refresh: bool = False,
              include_covered: bool = False) -> dict:
-    """扫整合包。include_embedded_json 传 None 时跟随已保存配置（默认 True）。
-
-    include_covered=True 只给 build 用：已被资源包/kubejs 覆盖的键也列出来，
-    否则本工具自己装过的汉化包会把 mods 全标成「已覆盖」，build 出来的 zip 是空的。
-    这种扫描不落库，避免把统计口径撑大。
-    """
+    """扫整合包目录，或单个 .jar / .zip 压缩包。"""
     root = Path(path).expanduser()
     if include_embedded_json is None:
         include_embedded_json = bool(load_config().get('include_embedded_json'))
@@ -154,8 +152,11 @@ def get_scan(path: str, include_embedded_json: bool | None = None, refresh: bool
     with _lock:
         if not refresh and key in _scan_cache:
             return _scan_cache[key]
-    res = scanner.scan_pack(str(root), include_embedded_json=include_embedded_json,
-                            include_covered=include_covered)
+    if root.is_file() and root.suffix.lower() in ('.jar', '.zip'):
+        res = scanner.scan_single_jar(str(root), include_embedded_json=include_embedded_json)
+    else:
+        res = scanner.scan_pack(str(root), include_embedded_json=include_embedded_json,
+                                include_covered=include_covered)
     with _lock:
         _scan_cache[key] = res
     if not include_covered:
@@ -164,17 +165,69 @@ def get_scan(path: str, include_embedded_json: bool | None = None, refresh: bool
             d.touch_project(res['path'])
             d.upsert_items(res['path'], res['items'])
         except Exception:
-            pass      # 落库失败不影响翻译，只是少了查询能力
+            pass
     return res
+
+
+def estimate_cost(chars: int, cfg: dict | None = None) -> dict:
+    """根据待翻字符数和当前通道粗略估算 token 费用与耗时（供参考）。"""
+    c = cfg or load_config()
+    p = (c.get('provider') or 'openai').lower()
+    m = (c.get('model') or '').lower()
+    chars = max(0, int(chars or 0))
+    # 约 1 token ≈ 3.5~4 英文字符，输出约为输入的 0.8~1.0 倍
+    in_tok = chars / 3.8
+    out_tok = chars / 4.0
+    if p in ('edge', 'mock'):
+        cost_rmb = 0.0
+        cps = 900 if p == 'edge' else 50000
+        note = '免费通道'
+    elif p == 'bing':
+        free = 2_000_000
+        paid = max(0, chars - free)
+        cost_rmb = round((paid / 1_000_000) * 72.0, 2)
+        cps = 1200
+        note = 'F0 每月前 200 万字符免费'
+    else:
+        # 粗略单价（人民币 / 百万 tokens：[输入, 输出]）
+        if 'deepseek' in m:
+            in_p, out_p = 2.0, 8.0
+        elif 'qwen' in m:
+            in_p, out_p = 2.0, 6.0
+        elif 'moonshot' in m or 'kimi' in m:
+            in_p, out_p = 12.0, 12.0
+        elif 'claude' in m:
+            in_p, out_p = 22.0, 110.0
+        elif 'gpt-4o-mini' in m:
+            in_p, out_p = 1.1, 4.4
+        elif '127.0.0.1' in (c.get('base_url') or '') or 'localhost' in (c.get('base_url') or ''):
+            in_p, out_p = 0.0, 0.0
+        else:
+            in_p, out_p = 3.0, 9.0
+        cost_rmb = round((in_tok / 1_000_000) * in_p + (out_tok / 1_000_000) * out_p, 2)
+        cps = max(80, 180 * max(1, int(c.get('concurrency') or 3)))
+        note = '本地模型' if in_p == 0 else '按模型常见刊例价估算'
+    est_sec = round(chars / max(1, cps)) if chars else 0
+    return {
+        'chars': chars,
+        'provider': p,
+        'model': c.get('model') or '',
+        'cost_rmb': cost_rmb,
+        'est_seconds': est_sec,
+        'note': note,
+    }
 
 
 def scan_summary(path: str, include_embedded_json: bool | None = None, refresh: bool = False) -> dict:
     res = get_scan(path, include_embedded_json, refresh)
     slim = {k: v for k, v in res.items() if k != 'items'}
     try:
-        slim['cached'] = store_for(path).coverage(res['items'])
+        cov = store_for(path).coverage(res['items'])
+        slim['cached'] = cov
+        remain_chars = int(round((res.get('char_count') or 0) * (1 - (cov.get('percent') or 0) / 100.0)))
     except Exception:
-        pass
+        remain_chars = res.get('char_count') or 0
+    slim['estimate'] = estimate_cost(remain_chars)
     return slim
 
 
@@ -228,6 +281,7 @@ def review_translations(project_root: str | None = None, only_flagged: bool = Fa
                         flag: str | None = None, origin: str | None = None,
                         provider: str | None = None, q: str | None = None,
                         source: str | None = None, bucket: str | None = None,
+                        chapter: str | None = None,
                         limit: int = 50, offset: int = 0) -> dict:
     d = db()
     total, rows = d.query_translations(
@@ -239,24 +293,31 @@ def review_translations(project_root: str | None = None, only_flagged: bool = Fa
         q=(q or '').strip() or None,
         source=(source or '').strip() or None,
         bucket=(bucket or '').strip() or None,
+        chapter=(chapter or '').strip() or None,
         limit=int(limit or 50),
         offset=int(offset or 0),
     )
+    hmap = d.history_count_map([r['id'] for r in rows])
+    for r in rows:
+        r['history_count'] = hmap.get(r['id'], 0)
     return {
         'total': total,
         'items': rows,
         'counts': d.review_counts(project_root or None),
+        'chapters': d.list_quest_chapters(project_root or None),
         'limit': int(limit or 50),
         'offset': int(offset or 0),
     }
 
 
 def update_translation(item_id: str, dst_texts: list[str], clear_flags: bool = False) -> dict:
-    it = db().get_item_for_retranslate(item_id)
+    d = db()
+    it = d.get_item_for_retranslate(item_id)
     if not it:
         raise ValueError(f'条目不存在: {item_id}')
     if not isinstance(dst_texts, list) or not dst_texts:
         raise ValueError('译文不能为空')
+    d.record_history(item_id)
     clean = [str(x) for x in dst_texts]
     qa = validate.check_item(list(it['texts']), clean)
     warns = [] if clear_flags else list(qa.warns)
@@ -266,17 +327,29 @@ def update_translation(item_id: str, dst_texts: list[str], clear_flags: bool = F
               provider='manual', model='', qa=qa_out, origin='manual')
     return {
         'ok': True, 'id': item_id, 'qa_score': 100.0, 'qa_flags': warns,
-        'origin': 'manual', 'provider': 'manual', 'dst_texts': clean,
+        'origin': 'manual', 'provider': 'manual', 'dst_texts': clean, 'history_count': 1,
     }
 
 
+def undo_translation(item_id: str) -> dict:
+    rec = db().pop_history(item_id)
+    if not rec:
+        raise ValueError('没有可撤销的历史记录')
+    return {'ok': True, **rec}
+
+
 def confirm_translations(item_ids: list[str]) -> dict:
-    cnt = db().confirm_translations(item_ids)
+    d = db()
+    for iid in (item_ids or []):
+        if str(iid).strip():
+            d.record_history(str(iid).strip())
+    cnt = d.confirm_translations(item_ids)
     return {'ok': True, 'confirmed': cnt}
 
 
 def retranslate_one(item_id: str, overrides: dict | None = None) -> dict:
-    it = db().get_item_for_retranslate(item_id)
+    d = db()
+    it = d.get_item_for_retranslate(item_id)
     if not it:
         raise ValueError(f'条目不存在: {item_id}')
     cfg = llm.LLMConfig.from_dict(merge_config(overrides))
@@ -287,13 +360,14 @@ def retranslate_one(item_id: str, overrides: dict | None = None) -> dict:
         raise ValueError(errs[0] if errs else '模型未返回译文')
     if getattr(cfg, 'provider', '') in ('bing', 'edge'):
         texts = [glossary().apply(t) for t in texts]
+    d.record_history(item_id)
     qa = validate.check_item(list(it['texts']), texts)
     store_for('').put(item_id, texts, src_texts=list(it['texts']),
                       provider=cfg.provider, model=cfg.model, qa=qa.as_dict(), origin='llm')
     return {
         'ok': True, 'id': item_id, 'dst_texts': texts, 'provider': cfg.provider,
         'model': cfg.model, 'origin': 'llm', 'qa_score': qa.score,
-        'qa_flags': list(qa.fails) + list(qa.warns), 'qa': qa.as_dict(),
+        'qa_flags': list(qa.fails) + list(qa.warns), 'qa': qa.as_dict(), 'history_count': 1,
     }
 
 
@@ -317,14 +391,78 @@ def retranslate_batch(item_ids: list[str], overrides: dict | None = None) -> dic
             continue
         if getattr(cfg, 'provider', '') in ('bing', 'edge'):
             texts = [glossary().apply(t) for t in texts]
+        d.record_history(it['id'])
         qa = validate.check_item(list(it['texts']), texts)
         store.put(it['id'], texts, src_texts=list(it['texts']),
                   provider=cfg.provider, model=cfg.model, qa=qa.as_dict(), origin='llm')
         results.append({
             'id': it['id'], 'dst_texts': texts, 'provider': cfg.provider,
-            'origin': 'llm', 'qa_score': qa.score, 'qa_flags': list(qa.fails) + list(qa.warns),
+            'origin': 'llm', 'qa_score': qa.score, 'qa_flags': list(qa.fails) + list(qa.warns), 'history_count': 1,
         })
     return {'ok': True, 'results': results, 'errors': errs[:20]}
+
+
+def import_community_zip(zip_path: Path, project_root: str = '') -> dict:
+    """导入 CFPA / 社区汉化资源包 .zip 中 assets/*/lang/zh_cn.json 到本地译文库。"""
+    import re as _re
+    import zipfile as _zf
+    if not zip_path.is_file():
+        raise ValueError(f'文件不存在：{zip_path}')
+    pat = _re.compile(r'^assets/([^/]+)/lang/zh_cn\.json$')
+    cjk = _re.compile(r'[\u4e00-\u9fff]')
+    store = store_for(project_root)
+    imported = 0
+    namespaces = 0
+    with _zf.ZipFile(zip_path) as zf:
+        for name in zf.namelist():
+            m = pat.match(name)
+            if not m:
+                continue
+            ns = m.group(1)
+            try:
+                data = scanner.load_lang(zf.read(name).decode('utf-8-sig', errors='replace'))
+            except Exception:
+                continue
+            if not data:
+                continue
+            namespaces += 1
+            for k, v in data.items():
+                val = str(v or '').strip()
+                if not val or not cjk.search(val):
+                    continue
+                iid = scanner.item_id('mods', ns, k)
+                store.put(iid, [val], src_texts=None,
+                          provider='community', model=zip_path.name,
+                          qa={'score': 100.0, 'fails': [], 'warns': []}, origin='community')
+                imported += 1
+    return {'ok': True, 'namespaces': namespaces, 'imported': imported, 'file': zip_path.name}
+
+
+def check_update() -> dict:
+    """检查 GitHub Release 最新版本（自动复用已配置代理，失败静默返回）。"""
+    import urllib.request
+    from core import __version__ as current
+    url = 'https://api.github.com/repos/lishen2004328/minepack/releases/latest'
+    proxy = (load_config().get('proxy') or '').strip()
+    handlers = ([urllib.request.ProxyHandler({'http': proxy, 'https': proxy})] if proxy else [])
+    opener = urllib.request.build_opener(*handlers)
+    req = urllib.request.Request(url, headers={'User-Agent': 'minepack/' + current, 'Accept': 'application/vnd.github+json'})
+    try:
+        with opener.open(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode('utf-8', errors='replace'))
+        latest = str(data.get('tag_name') or '').lstrip('vV')
+        def _ver(v):
+            return tuple(int(x) for x in v.split('.') if x.isdigit())
+        has_new = bool(latest and _ver(latest) > _ver(current))
+        return {
+            'ok': True,
+            'current': current,
+            'latest': latest or current,
+            'has_update': has_new,
+            'url': data.get('html_url') or 'https://github.com/lishen2004328/minepack/releases',
+        }
+    except Exception as exc:
+        return {'ok': False, 'current': current, 'error': str(exc)}
 
 
 def export_translations(project_root: str | None = None) -> list[dict]:
@@ -354,18 +492,21 @@ def import_translations(records: list[dict], project_root: str = '') -> dict:
 
 
 def build_pack(path: str, out_dir: str | None = None, pack_name: str | None = None,
-               pack_format: int = 34, install: bool = True, write_kubejs: bool = True) -> dict:
+               pack_format: int = 34, install: bool = True, write_kubejs: bool = True,
+               target_lang: str | None = None, enable_options: bool | None = None) -> dict:
     cfg = load_config()
     res = get_scan(path, bool(cfg.get('include_embedded_json')), include_covered=True)
     store = store_for(path)
     trans = store.data
     if not trans:
         raise ValueError('还没有任何译文，先跑翻译')
-    out = Path(out_dir) if out_dir else (OUTPUT / Path(path).name)
+    out = Path(out_dir) if out_dir else (OUTPUT / Path(path).stem)
     name = pack_name or cfg.get('pack_name') or '整合包汉化补丁'
     report = builder.build(res, trans, out, pack_name=name,
                            pack_format=int(pack_format or cfg.get('pack_format') or 34),
-                           install=install, write_kubejs=write_kubejs)
+                           install=install, write_kubejs=write_kubejs,
+                           target_lang=target_lang or cfg.get('target_lang') or 'zh_cn',
+                           enable_options=bool(enable_options if enable_options is not None else cfg.get('enable_options')))
     # 覆盖率口径：分母 = 本轮 build 拿到的候选条目（已是「非官方自带汉化」的全部键）
     total = len(res.get('items') or [])
     applied = report.get('mods', {}).get('keys', 0) + report.get('quests', {}).get('keys', 0) \

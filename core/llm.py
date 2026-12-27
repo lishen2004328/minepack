@@ -29,13 +29,47 @@ USER_TEMPLATE = """把下面 JSON 里每个条目的英文翻译成简体中文�
 {payload}"""
 
 
+TARGET_LANGS = {
+    'zh_cn': ('简体中文', 'zh-Hans'),
+    'zh_tw': ('繁體中文', 'zh-Hant'),
+    'ja_jp': ('日本語', 'ja'),
+    'ko_kr': ('한국어', 'ko'),
+}
+
+PROMPT_PRESETS = {
+    'default': ('标准整合包', ''),
+    'tech': ('科技工业风', '语气偏工程技术说明书风格，术语严谨统一（如 RF/FE 能量、自动化产线、多方块结构、压力/温度单位保留原字母）。'),
+    'magic': ('魔法奇幻风', '语气偏奇幻神秘与典雅文学感，法术、仪式、维度与魔导物品译名富有史诗感与想象力，保持游戏可读性。'),
+    'rpg': ('RPG 冒险风', '语气偏冒险剧情与角色扮演感，任务标题简练抓人，NPC 对白与故事描述自然生动。'),
+    'concise': ('极简短文本', '尽量使用精炼短词，避免冗长修饰，适合物品名、方块名、GUI 按钮和 HUD 提示。'),
+}
+
+
+def target_lang_label(code: str) -> str:
+    return TARGET_LANGS.get((code or 'zh_cn').lower(), TARGET_LANGS['zh_cn'])[0]
+
+
+def target_lang_ms(code: str) -> str:
+    return TARGET_LANGS.get((code or 'zh_cn').lower(), TARGET_LANGS['zh_cn'])[1]
+
+
+def resolve_system_prompt(cfg: 'LLMConfig') -> str:
+    custom = (cfg.system_prompt or '').strip()
+    if custom:
+        return custom
+    base = SYSTEM_PROMPT.replace('简体中文', target_lang_label(cfg.target_lang))
+    preset = (cfg.prompt_preset or 'default').lower()
+    extra = PROMPT_PRESETS.get(preset, ('', ''))[1]
+    return f'{base}\n\n风格要求：{extra}' if extra else base
+
+
 class LLMError(RuntimeError):
     pass
 
 
 @dataclass
 class LLMConfig:
-    provider: str = 'openai'          # openai | anthropic | bing | mock
+    provider: str = 'openai'          # openai | anthropic | bing | edge | mock
     base_url: str = 'https://api.openai.com/v1'
     api_key: str = ''
     model: str = 'gpt-4o-mini'
@@ -47,6 +81,8 @@ class LLMConfig:
     batch_items: int = 30
     max_output_tokens: int = 8000
     system_prompt: str = ''
+    prompt_preset: str = 'default'    # default | tech | magic | rpg | concise
+    target_lang: str = 'zh_cn'        # zh_cn | zh_tw | ja_jp | ko_kr
     region: str = ''                  # Azure 必应翻译的区域，如 eastasia / global
     proxy: str = ''                   # 可选：http://127.0.0.1:7890，给必应/Edge 通道用
     edge_ip: str = ''                 # 可选：手工固定 edge 通道的出口 IP（绕过被墙的 DNS）
@@ -110,7 +146,7 @@ def _bing_url(cfg: LLMConfig) -> str:
         base = BING_BASE
     if not base.endswith('/translate'):
         base += '/translate'
-    return base + '?api-version=3.0&from=en&to=zh-Hans'
+    return base + f'?api-version=3.0&from=en&to={target_lang_ms(cfg.target_lang)}'
 
 
 def _bing_once(cfg: LLMConfig, texts: list[str]) -> list[str]:
@@ -173,15 +209,20 @@ _EDGE_DNS_DEAD = False   # 本进程内一旦发现 DNS 路由被阻断，后续
 
 # Minecraft 颜色/格式码：&1 &o §r 之类；%s/%1$s/%,d 这类占位符；以及原文里字面的 \n（反斜杠+n）。
 # 机器翻译会把 & 码吞掉或重排，所以发请求前先换成 [[n]] 占位符，翻完再换回来。
-# FTB Quests 的整段结构标签（{@pagebreak}、{image:ftb:textures/... width:180 ...}）也整体护住：
-# 机翻会把里面的半角冒号改成全角「：」，任务书就渲染不出图片了。
+# 「Titanium Shield」级保护：FTB Quests 标签、Patchouli 宏 $(...)、物品标签 <item:...>、Markdown 链接地址。
 _FTB_TAG = r'\{@[A-Za-z_]+[^{}\n]*\}|\{[A-Za-z_]+\\?:[^{}\n]*\}'
+_PATCHOULI_MACRO = r'\$\([^)\n]{0,80}\)'
+_ITEM_TAG = r'<(?:item|block|fluid|entity|tag):[^>\n]{1,100}>'
+_MD_URL = r'(?<=\]\()https?://[^)\s]+'
 MC_FMT_RE = re.compile(
     r'\\n'
     r'|\\[&§ ]'                       # FTB Quests 的转义写法：\& 表示字面 &，\ 表示空格
     r'|[&§][0-9a-fk-orA-FK-ORx]'
     r'|%(?:\d+\$)?[-#+0,(]*\d*(?:\.\d+)?[a-zA-Z]'
     r'|\n'
+    r'|' + _PATCHOULI_MACRO +
+    r'|' + _ITEM_TAG +
+    r'|' + _MD_URL +
     r'|' + _FTB_TAG)
 _FMT_SLOT_RE = re.compile(r'\[\[(\d+)\]\]?')   # 末尾方括号偶尔被翻译服务吞掉，兼容 [[1] 形态
 
@@ -297,7 +338,7 @@ def _edge_url(cfg: LLMConfig) -> str:
         base = EDGE_TEXT_API
     base = base.rstrip('/')
     sep = '&' if '?' in base else '?'
-    return f'{base}{sep}from=en&to=zh-Hans&isEnterpriseClient=false'
+    return f'{base}{sep}from=en&to={target_lang_ms(cfg.target_lang)}&isEnterpriseClient=false'
 
 
 def _edge_call(cfg: LLMConfig, chunk: list[str]):
@@ -399,7 +440,7 @@ def chat(cfg: LLMConfig, user_content: str) -> str:
         return translate_bing(cfg, [user_content])[0]
     if cfg.provider == 'edge':
         return translate_edge(cfg, [user_content])[0]
-    system = cfg.system_prompt or SYSTEM_PROMPT
+    system = resolve_system_prompt(cfg)
     if cfg.provider == 'anthropic':
         headers = {'x-api-key': cfg.api_key, 'anthropic-version': '2023-06-01'}
         headers.update(cfg.extra_headers or {})
@@ -526,7 +567,8 @@ def translate_batch(cfg: LLMConfig, items: list[dict], on_error=None) -> dict[st
     if not items:
         return {}
     payload = {it['id']: it['texts'] for it in items}
-    user = USER_TEMPLATE.format(payload=json.dumps(payload, ensure_ascii=False, indent=None))
+    user = USER_TEMPLATE.replace('简体中文', target_lang_label(cfg.target_lang)).format(
+        payload=json.dumps(payload, ensure_ascii=False, indent=None))
     last_err: Exception | None = None
     for attempt in range(max(1, cfg.retries)):
         try:

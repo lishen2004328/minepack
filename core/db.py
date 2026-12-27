@@ -73,6 +73,19 @@ CREATE TABLE IF NOT EXISTS jobs(
 CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created DESC);
 
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+
+CREATE TABLE IF NOT EXISTS translation_history(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id TEXT NOT NULL,
+  texts TEXT,
+  provider TEXT,
+  model TEXT,
+  origin TEXT,
+  qa_score REAL,
+  qa_flags TEXT,
+  ts REAL
+);
+CREATE INDEX IF NOT EXISTS idx_th_item ON translation_history(item_id, id DESC);
 """
 
 
@@ -264,7 +277,8 @@ class DB:
     def _build_review_where(self, project_root: str | None = None, only_flagged: bool = False,
                             flag: str | None = None, origin: str | None = None,
                             provider: str | None = None, q: str | None = None,
-                            source: str | None = None, bucket: str | None = None):
+                            source: str | None = None, bucket: str | None = None,
+                            chapter: str | None = None):
         clauses = []
         args = []
         joins = 'FROM translations t LEFT JOIN items i ON i.id = t.item_id'
@@ -292,12 +306,73 @@ class DB:
         if source:
             clauses.append('i.source = ?')
             args.append(source)
+        if chapter:
+            clauses.append('i.file LIKE ?')
+            args.append(f'%{chapter}%')
         if q:
             like = f'%{q}%'
             clauses.append('(i.key LIKE ? OR i.ns LIKE ? OR i.texts LIKE ? OR t.texts LIKE ?)')
             args.extend([like, like, like, like])
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
         return joins, where, args
+
+    def list_quest_chapters(self, project_root: str | None = None) -> list[str]:
+        if project_root:
+            rows = self.query(
+                "SELECT DISTINCT i.file FROM items i JOIN project_items pi ON pi.item_id = i.id "
+                "WHERE pi.project_root=? AND i.source='quests' AND i.file IS NOT NULL AND i.file!='' ORDER BY i.file",
+                (project_root,))
+        else:
+            rows = self.query(
+                "SELECT DISTINCT file FROM items WHERE source='quests' AND file IS NOT NULL AND file!='' ORDER BY file"
+            )
+        return [r['file'] for r in rows]
+
+    def record_history(self, item_id: str) -> None:
+        row = self.one(
+            'SELECT item_id, texts, provider, model, origin, qa_score, qa_flags, ts '
+            'FROM translations WHERE item_id=?', (item_id,))
+        if not row:
+            return
+        self.execute(
+            'INSERT INTO translation_history(item_id,texts,provider,model,origin,qa_score,qa_flags,ts) '
+            'VALUES(?,?,?,?,?,?,?,?)',
+            (row['item_id'], row['texts'], row['provider'], row['model'],
+             row['origin'], row['qa_score'], row['qa_flags'], row['ts']))
+
+    def pop_history(self, item_id: str) -> dict | None:
+        import time
+        row = self.one(
+            'SELECT id, texts, provider, model, origin, qa_score, qa_flags '
+            'FROM translation_history WHERE item_id=? ORDER BY id DESC LIMIT 1', (item_id,))
+        if not row:
+            return None
+        with self._lock:
+            self.conn.execute(
+                'UPDATE translations SET texts=?, provider=?, model=?, origin=?, qa_score=?, qa_flags=?, ts=? '
+                'WHERE item_id=?',
+                (row['texts'], row['provider'], row['model'], row['origin'],
+                 row['qa_score'], row['qa_flags'], time.time(), item_id))
+            self.conn.execute('DELETE FROM translation_history WHERE id=?', (row['id'],))
+            self.conn.commit()
+        try:
+            dst = json.loads(row['texts']) if row['texts'] else []
+            flags = json.loads(row['qa_flags']) if row['qa_flags'] else []
+        except Exception:
+            dst, flags = [], []
+        return {
+            'id': item_id, 'dst_texts': dst, 'provider': row['provider'] or '',
+            'origin': row['origin'] or 'llm', 'qa_score': row['qa_score'], 'qa_flags': flags,
+        }
+
+    def history_count_map(self, item_ids: list[str]) -> dict[str, int]:
+        if not item_ids:
+            return {}
+        marks = ','.join('?' for _ in item_ids)
+        rows = self.query(
+            f'SELECT item_id, COUNT(*) c FROM translation_history WHERE item_id IN ({marks}) GROUP BY item_id',
+            tuple(item_ids))
+        return {r['item_id']: int(r['c']) for r in rows}
 
     def review_counts(self, project_root: str | None = None) -> dict:
         if project_root:
@@ -326,10 +401,11 @@ class DB:
                            flag: str | None = None, origin: str | None = None,
                            provider: str | None = None, q: str | None = None,
                            source: str | None = None, bucket: str | None = None,
+                           chapter: str | None = None,
                            limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
         joins, where, args = self._build_review_where(
             project_root=project_root, only_flagged=only_flagged, flag=flag,
-            origin=origin, provider=provider, q=q, source=source, bucket=bucket)
+            origin=origin, provider=provider, q=q, source=source, bucket=bucket, chapter=chapter)
         total = int(self.scalar(f'SELECT COUNT(*) {joins}{where}', tuple(args)))
         sql = (
             'SELECT t.item_id, t.texts AS dst_texts, t.provider, t.model, t.ts, t.qa_score, '

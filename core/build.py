@@ -21,14 +21,51 @@ def _pack_mcmeta(desc: str, pack_format: int) -> str:
     return json.dumps(meta, ensure_ascii=False, indent=2)
 
 
+def enable_resourcepack_in_options(root: Path, zip_name: str) -> bool:
+    """在实例的 options.txt 的 resourcePacks:[...] 中追加 "file/<zip_name>"（自动留 .bak 备份）。"""
+    opt = root / 'options.txt'
+    if not opt.is_file():
+        return False
+    raw = opt.read_text(encoding='utf-8-sig', errors='replace')
+    token = f'file/{zip_name}'
+    lines = raw.splitlines()
+    changed = False
+    for idx, line in enumerate(lines):
+        if not line.startswith('resourcePacks:'):
+            continue
+        try:
+            arr = json.loads(line[len('resourcePacks:'):].strip())
+        except Exception:
+            continue
+        if not isinstance(arr, list):
+            continue
+        if token in arr:
+            return False
+        arr.append(token)
+        lines[idx] = 'resourcePacks:' + json.dumps(arr, ensure_ascii=False)
+        changed = True
+        break
+    if not changed:
+        lines.append('resourcePacks:' + json.dumps(['vanilla', token], ensure_ascii=False))
+    bak = opt.with_suffix('.txt.bak')
+    if not bak.exists():
+        shutil.copy2(opt, bak)
+    opt.write_text('\n'.join(lines) + ('\n' if raw.endswith('\n') else ''), encoding='utf-8')
+    return True
+
+
 def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
           pack_name: str = '整合包汉化补丁', pack_format: int = 34,
-          install: bool = True, write_kubejs: bool = True) -> dict:
+          install: bool = True, write_kubejs: bool = True,
+          target_lang: str = 'zh_cn', enable_options: bool = False) -> dict:
+    lang = (target_lang or 'zh_cn').lower()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     root = Path(scan_result['path'])
+    if scan_result.get('single_file'):
+        install = False
     items = scan_result['items']
-    report = {'pack_name': pack_name, 'mods': {}, 'quests': {}, 'files': [], 'warnings': []}
+    report = {'pack_name': pack_name, 'target_lang': lang, 'mods': {}, 'quests': {}, 'files': [], 'warnings': []}
 
     # ---------- 1. mods：按命名空间合并 ----------
     by_ns: dict[str, dict[str, str]] = {}
@@ -50,7 +87,7 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
     with zipfile.ZipFile(rp_path, 'w', zipfile.ZIP_DEFLATED) as zf:
         zf.writestr('pack.mcmeta', _pack_mcmeta(pack_name, pack_format))
         for ns, kvs in sorted(by_ns.items()):
-            zf.writestr(f'assets/{ns}/lang/zh_cn.json',
+            zf.writestr(f'assets/{ns}/lang/{lang}.json',
                         json.dumps(kvs, ensure_ascii=False, indent=2))
     report['files'].append(str(rp_path))
 
@@ -59,6 +96,12 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(rp_path, target)
         report['files'].append(str(target))
+        if enable_options:
+            try:
+                if enable_resourcepack_in_options(root, rp_path.name):
+                    report['options_enabled'] = True
+            except Exception as exc:
+                report['warnings'].append(f'写入 options.txt 失败：{exc}')
 
     # ---------- 2. kubejs 注入 ----------
     if write_kubejs and by_ns and install:

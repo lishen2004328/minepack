@@ -258,3 +258,108 @@ def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path, 
                 target.write_text(out_txt, encoding='utf-8')
             files_written += 1
     return {'guides': len(dirs), 'files': files_written, 'replaced': replaced, 'out': str(out_base)}
+
+
+# ---------------- JAR 内置 Patchouli / GuideME & KubeJS client_scripts ----------------
+import zipfile
+
+_JAR_PATCHOULI_RE = re.compile(r'^assets/([^/]+)/patchouli_books/([^/]+)/en_us/(.+\.json)$')
+_JAR_GUIDE_RE = re.compile(r'^assets/([^/]+)/ae2guide/(.+\.md)$')
+_KJS_LANG_RE = re.compile(
+    r"""event\.(?:add|renameItem|renameBlock)\(\s*['"]([^'"]+)['"]\s*,\s*['"]((?:[^'"\\]|\\.)+)['"]\s*\)"""
+)
+
+
+def scan_jar_docs(jars: list[Path]) -> tuple[list[dict], dict]:
+    """只读扫描 mods/*.jar 内置的 Patchouli 手册和 AE2 GuideME Markdown 指南。"""
+    items: list[dict] = []
+    pb_files = 0
+    md_files = 0
+    for jar in jars:
+        try:
+            with zipfile.ZipFile(jar) as zf:
+                for name in zf.namelist():
+                    mp = _JAR_PATCHOULI_RE.match(name)
+                    if mp:
+                        ns, book, rel = mp.groups()
+                        book_id = f'{ns}:{book}'
+                        try:
+                            data = json.loads(zf.read(name).decode('utf-8-sig', errors='replace'))
+                        except Exception:
+                            continue
+                        pb_files += 1
+                        pairs: list[tuple[str, str]] = []
+                        _walk_patchouli(data, '', pairs)
+                        for field_path, text in pairs:
+                            key = f'{book_id}|{rel}|{field_path}'
+                            items.append({
+                                'id': _item_id('patchouli', book_id, key),
+                                'source': 'patchouli',
+                                'ns': book_id,
+                                'key': key,
+                                'kind': 'json',
+                                'texts': [text],
+                                'file': f'{jar.name}!{name}',
+                            })
+                        continue
+                    mg = _JAR_GUIDE_RE.match(name)
+                    if mg:
+                        ns, rel = mg.groups()
+                        if rel.startswith('_zh_cn/'):
+                            continue
+                        try:
+                            text = zf.read(name).decode('utf-8-sig', errors='replace')
+                        except Exception:
+                            continue
+                        md_files += 1
+                        for ln, line in _split_md_lines(text):
+                            key = f'{ns}|{rel}#L{ln + 1}'
+                            items.append({
+                                'id': _item_id('guide', ns, key),
+                                'source': 'guide',
+                                'ns': ns,
+                                'key': key,
+                                'kind': 'md',
+                                'texts': [line],
+                                'file': f'{jar.name}!{name}',
+                            })
+        except Exception:
+            continue
+    return items, {'jar_patchouli_files': pb_files, 'jar_guide_files': md_files, 'items': len(items)}
+
+
+def scan_kubejs_scripts(root: Path) -> tuple[list[dict], dict]:
+    """扫描 kubejs/client_scripts/**/*.js 中 ClientEvents.lang 的文案键。"""
+    cs = root / 'kubejs' / 'client_scripts'
+    if not cs.is_dir():
+        return [], {'files': 0, 'items': 0}
+    items: list[dict] = []
+    seen: set[str] = set()
+    files = 0
+    for jf in sorted(cs.rglob('*.js')):
+        files += 1
+        try:
+            text = jf.read_text(encoding='utf-8-sig', errors='replace')
+        except Exception:
+            continue
+        if 'lang' not in text and 'renameItem' not in text and 'renameBlock' not in text:
+            continue
+        rel = jf.relative_to(root).as_posix()
+        for m in _KJS_LANG_RE.finditer(text):
+            k, v = m.group(1), m.group(2)
+            if not _translatable(v):
+                continue
+            iid = _item_id('mods', 'kubejs', k)
+            if iid in seen:
+                continue
+            seen.add(iid)
+            items.append({
+                'id': iid,
+                'source': 'mods',
+                'ns': 'kubejs',
+                'key': k,
+                'kind': 'json',
+                'texts': [v],
+                'file': rel,
+            })
+    return items, {'files': files, 'items': len(items)}

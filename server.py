@@ -107,10 +107,13 @@ class Handler(BaseHTTPRequestHandler):
                     q=arg('q') or None,
                     source=(arg('source') or None),
                     bucket=arg('bucket') or None,
+                    chapter=arg('chapter') or None,
                     limit=int(arg('limit', '50') or 50),
                     offset=int(arg('offset', '0') or 0),
                 )
                 return self.json({'ok': True, **res})
+            if u.path == '/api/update/check':
+                return self.json(service.check_update())
             if u.path == '/api/translations/export':
                 data = service.export_translations(arg('project_root') or None)
                 body = json.dumps(data, ensure_ascii=False, indent=2).encode('utf-8')
@@ -169,12 +172,32 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/scan':
                 path = (data.get('path') or '').strip().strip('"')
                 if not path:
-                    return self.err('请填写整合包目录')
-                if not Path(path).is_dir():
-                    return self.err(f'目录不存在: {path}')
-                # include 为 None 时由 service 跟随配置（默认开启组件级改写）
+                    return self.err('请填写整合包目录或 jar/zip 文件路径')
+                if not Path(path).exists():
+                    return self.err(f'路径不存在: {path}')
                 return self.json({'ok': True, 'scan': service.scan_summary(
                     path, data.get('include_embedded_json'), bool(data.get('refresh')))})
+            if u.path == '/api/scan/upload':
+                import base64, re as _re
+                fname = _re.sub(r'[^A-Za-z0-9._\-\u4e00-\u9fff ]', '_', str(data.get('filename') or 'mod.jar'))
+                b64 = str(data.get('content_b64') or '')
+                if not b64:
+                    return self.err('文件内容为空')
+                up_dir = service.DATA / 'uploads'
+                up_dir.mkdir(parents=True, exist_ok=True)
+                dest = up_dir / fname
+                dest.write_bytes(base64.b64decode(b64))
+                return self.json({'ok': True, 'path': str(dest),
+                                  'scan': service.scan_summary(str(dest), data.get('include_embedded_json'), True)})
+            if u.path == '/api/fs/open':
+                import os
+                target = Path(str(data.get('path') or service.OUTPUT))
+                if not target.exists():
+                    target.mkdir(parents=True, exist_ok=True)
+                if hasattr(os, 'startfile'):
+                    os.startfile(str(target))
+                    return self.json({'ok': True, 'path': str(target)})
+                return self.err('当前系统不支持直接打开目录', 400)
             if u.path == '/api/translate':
                 path = (data.get('path') or '').strip().strip('"')
                 if not path:
@@ -203,7 +226,9 @@ class Handler(BaseHTTPRequestHandler):
                     pack_name=(data.get('pack_name') or '').strip() or None,
                     pack_format=int(data.get('pack_format') or service.load_config().get('pack_format') or 34),
                     install=bool(data.get('install', True)),
-                    write_kubejs=bool(data.get('write_kubejs', True)))
+                    write_kubejs=bool(data.get('write_kubejs', True)),
+                    target_lang=(data.get('target_lang') or '').strip() or None,
+                    enable_options=data.get('enable_options'))
                 return self.json({'ok': True, 'report': rep})
             if u.path == '/api/projects':
                 action = (data.get('action') or 'add').strip().lower()
@@ -232,6 +257,26 @@ class Handler(BaseHTTPRequestHandler):
                     str(data.get('id') or '').strip(),
                     data.get('dst_texts') or [],
                     bool(data.get('clear_flags', False))))
+            if u.path == '/api/translations/undo':
+                return self.json(service.undo_translation(str(data.get('id') or '').strip()))
+            if u.path == '/api/translations/import-zip':
+                import base64, tempfile
+                zpath = (data.get('path') or '').strip().strip('"')
+                if zpath:
+                    return self.json(service.import_community_zip(Path(zpath), str(data.get('project_root') or '')))
+                b64 = str(data.get('content_b64') or '')
+                if not b64:
+                    return self.err('请提供资源包 zip 文件')
+                fname = str(data.get('filename') or 'community.zip')
+                with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as tf:
+                    tf.write(base64.b64decode(b64))
+                    tmp = Path(tf.name)
+                try:
+                    res = service.import_community_zip(tmp, str(data.get('project_root') or ''))
+                    res['file'] = fname
+                    return self.json(res)
+                finally:
+                    tmp.unlink(missing_ok=True)
             if u.path == '/api/translations/confirm':
                 return self.json(service.confirm_translations(data.get('ids') or []))
             if u.path == '/api/translations/retranslate':

@@ -1028,6 +1028,37 @@
   .pack-chip .mini-dot.ok { background: var(--ok); }
   .pack-chip .mini-dot.run { background: var(--accent); }
 
+  /* Minecraft Color Preview & Drop Zone */
+  .mc-preview {
+    margin-top: 6px;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: #14161a;
+    border: 1px solid rgba(255,255,255,0.08);
+    color: #f3f4f6;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .drop-zone {
+    margin-top: 10px;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 10px 14px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-3);
+    background: var(--surface-2);
+    cursor: pointer;
+    transition: border-color 0.14s var(--ease), background 0.14s var(--ease), color 0.14s var(--ease);
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
   /* ---------------- Provider Preset Grid ---------------- */
   .preset-grid {
     display: grid;
@@ -1300,6 +1331,7 @@
         <div class="topbar-sub" id="topSub">扫描整合包、并发翻译并构建可用汉化补丁</div>
       </div>
       <div class="topbar-right">
+        <a id="updateBadge" class="badge badge-ok hidden" href="#" target="_blank" rel="noopener" style="text-decoration:none;height:28px;padding:0 10px">有新版本</a>
         <button class="context-chip hide-sm" onclick="switchView('settings')" title="点击切换翻译通道">
           <span class="chip-dot" id="topProviderDot"></span>
           <span class="truncate" id="topProvider">DeepSeek</span>
@@ -1388,6 +1420,10 @@
             </button>
           </div>
 
+          <div class="drop-zone" id="jarDropZone" onclick="document.getElementById('jarFileInput').click()">
+            拖放单个 Mod <span class="mono">.jar</span> 或 <span class="mono">.zip</span> 到此处直接扫描翻译（也可点击选择）
+            <input id="jarFileInput" type="file" accept=".jar,.zip" class="hidden" onchange="handleSingleJarInput(this)">
+          </div>
           <div id="scanResult"></div>
         </div>
 
@@ -1505,12 +1541,20 @@
               </div>
               <span class="switch"><input type="checkbox" id="write_kubejs" checked><span class="switch-track"></span></span>
             </label>
+            <label class="switch-row">
+              <div class="switch-meta">
+                <div class="switch-label">自动写入 options.txt 启用资源包</div>
+                <div class="switch-sub">省去游戏内手动勾选（首次自动备份 options.txt.bak）</div>
+              </div>
+              <span class="switch"><input type="checkbox" id="enable_options"><span class="switch-track"></span></span>
+            </label>
 
-            <div style="margin-top:12px">
-              <button class="btn btn-primary" style="width:100%" id="btnBuild" onclick="doBuild()">
+            <div style="margin-top:12px;display:flex;gap:8px">
+              <button class="btn btn-primary" style="flex:1" id="btnBuild" onclick="doBuild()">
                 <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
                 生成并构建汉化包
               </button>
+              <button class="btn" onclick="openOutputFolder()" title="打开输出目录">打开目录</button>
             </div>
             <div id="buildResult"></div>
           </div>
@@ -1605,7 +1649,11 @@
                 <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 导入 JSON
               </button>
+              <button class="btn btn-sm" onclick="document.getElementById('importZipFile').click()" title="导入 CFPA 或任意社区汉化资源包 .zip">
+                导入社区包 (.zip)
+              </button>
               <input id="importFile" type="file" accept=".json,application/json" class="hidden" onchange="importTranslationsFile(this)">
+              <input id="importZipFile" type="file" accept=".zip" class="hidden" onchange="importCommunityZipFile(this)">
             </div>
           </div>
 
@@ -1625,6 +1673,7 @@
               <option value="patchouli">patchouli</option>
               <option value="guide">guide</option>
             </select>
+            <select id="rvChapter" style="width:auto;min-width:140px;max-width:200px"><option value="">全部章节</option></select>
             <select id="rvFlag" style="width:auto;min-width:125px">
               <option value="">全部告警</option>
               <option value="no_cjk">无中文 (no_cjk)</option>
@@ -1793,6 +1842,33 @@
             <div class="field">
               <label class="fld" for="extra_headers">附加请求头（JSON，可空）</label>
               <textarea id="extra_headers" placeholder='{"HTTP-Referer": "https://example.com"}'></textarea>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label class="fld" for="target_lang">目标语言</label>
+                <select id="target_lang">
+                  <option value="zh_cn">简体中文 (zh_cn)</option>
+                  <option value="zh_tw">繁體中文 (zh_tw)</option>
+                  <option value="ja_jp">日本語 (ja_jp)</option>
+                  <option value="ko_kr">한국어 (ko_kr)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="fld" for="prompt_preset">翻译风格模板</label>
+                <select id="prompt_preset">
+                  <option value="default">标准整合包</option>
+                  <option value="tech">科技工业风</option>
+                  <option value="magic">魔法奇幻风</option>
+                  <option value="rpg">RPG 冒险风</option>
+                  <option value="concise">极简短文本</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="fld" for="system_prompt">自定义 System Prompt（留空则使用风格模板）</label>
+              <textarea id="system_prompt" placeholder="可选：覆盖默认系统提示词…" style="min-height:64px"></textarea>
             </div>
 
             <div class="field" style="padding:10px 12px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
@@ -2289,6 +2365,10 @@ async function loadConfig() {
   $('pack_name').value = c.pack_name || '整合包汉化补丁';
   $('pack_format').value = c.pack_format || 34;
   $('include_embedded').checked = c.include_embedded_json !== false;
+  if ($('enable_options')) $('enable_options').checked = !!c.enable_options;
+  if ($('target_lang')) $('target_lang').value = c.target_lang || 'zh_cn';
+  if ($('prompt_preset')) $('prompt_preset').value = c.prompt_preset || 'default';
+  if ($('system_prompt')) $('system_prompt').value = c.system_prompt || '';
   const sp = c.scope_providers || {};
   ['quests_desc', 'mods_ui', 'mods_items'].forEach(k => {
     const el = $('sp_' + k);
@@ -2329,6 +2409,10 @@ function readConfig() {
     pack_name: $('pack_name').value.trim() || '整合包汉化补丁',
     pack_format: parseInt($('pack_format').value, 10) || 34,
     include_embedded_json: $('include_embedded').checked,
+    enable_options: !!$('enable_options')?.checked,
+    target_lang: $('target_lang')?.value || 'zh_cn',
+    prompt_preset: $('prompt_preset')?.value || 'default',
+    system_prompt: $('system_prompt')?.value.trim() || '',
     scope_providers: {
       ...($('sp_quests_desc')?.value ? { quests_desc: $('sp_quests_desc').value } : {}),
       ...($('sp_mods_ui')?.value ? { mods_ui: $('sp_mods_ui').value } : {}),
@@ -2563,7 +2647,11 @@ async function doScan(refresh = false) {
         <div class="kpi"><div class="kpi-label">待翻字符</div><div class="kpi-val">${fmt(s.char_count)}</div></div>
         <div class="kpi"><div class="kpi-label">任务书待译</div><div class="kpi-val">${fmt(s.quests?.desc_to_translate ?? 0)}</div><div class="kpi-sub">${esc(s.quests?.format || (s.quests?.file ? 'snbt' : '无'))}</div></div>
         <div class="kpi"><div class="kpi-label">本地缓存命中</div><div class="kpi-val ok">${cachedPct}%</div><div class="kpi-sub">${fmt(cachedCnt)} 条复用</div></div>
+        ${s.estimate ? `<div class="kpi"><div class="kpi-label">预估费用 / 耗时</div><div class="kpi-val" style="font-size:17px">${s.estimate.cost_rmb > 0 ? '¥' + s.estimate.cost_rmb : '免费'}</div><div class="kpi-sub">约 ${fmtDur(s.estimate.est_seconds)} · ${esc(s.estimate.provider)}</div></div>` : ''}
       </div>
+      ${(s.patchouli?.jar_files || s.patchouli?.files || s.guides?.jar_files || s.guides?.files || s.kubejs_scripts?.items)
+        ? `<div class="hint" style="margin-top:8px">扩展扫描：Patchouli 手册 ${(s.patchouli?.files || 0) + (s.patchouli?.jar_files || 0)} 文件 · GuideME ${(s.guides?.files || 0) + (s.guides?.jar_files || 0)} 文件 · KubeJS 文案 ${s.kubejs_scripts?.items || 0} 条</div>`
+        : ''}
       <div class="seg-wrap">
         <div class="seg-head">
           <span>全局汉化覆盖构成</span>
@@ -2818,6 +2906,8 @@ async function doBuild() {
       pack_format: parseInt($('pack_format').value, 10) || 34,
       install: $('install').checked,
       write_kubejs: $('write_kubejs').checked,
+      enable_options: !!$('enable_options')?.checked,
+      target_lang: $('target_lang')?.value || 'zh_cn',
     });
     if (!r.ok) {
       $('buildResult').innerHTML = `<div class="banner err"><div class="banner-body">${esc(r.error)}</div></div>`;
@@ -3301,7 +3391,7 @@ document.querySelectorAll('#rvBucketBar .filter-pill').forEach(btn => {
     loadReview();
   });
 });
-['rvProject', 'rvSource', 'rvFlag', 'rvProvider'].forEach(id => {
+['rvProject', 'rvSource', 'rvChapter', 'rvFlag', 'rvProvider'].forEach(id => {
   const el = $(id);
   if (el) el.addEventListener('change', () => { STATE.rvOffset = 0; loadReview(); });
 });
@@ -3329,6 +3419,7 @@ async function loadReview() {
   });
   if ($('rvProject').value) params.set('project_root', $('rvProject').value);
   if ($('rvSource').value) params.set('source', $('rvSource').value);
+  if ($('rvChapter')?.value) params.set('chapter', $('rvChapter').value);
   if ($('rvFlag').value) params.set('flag', $('rvFlag').value);
   if ($('rvProvider').value) params.set('provider', $('rvProvider').value);
   if ($('rvQuery').value.trim()) params.set('q', $('rvQuery').value.trim());
@@ -3337,6 +3428,16 @@ async function loadReview() {
   wrap.innerHTML = '<div class="empty">加载中…</div>';
   const r = await api('/api/translations?' + params.toString());
   if (!r.ok) { wrap.innerHTML = `<div class="banner err">${esc(r.error || '查询失败')}</div>`; return; }
+
+  if (r.chapters && $('rvChapter')) {
+    const chSel = $('rvChapter');
+    const curCh = chSel.value;
+    chSel.innerHTML = '<option value="">全部章节</option>' + r.chapters.map(ch => {
+      const short = ch.split(/[\\/]/).pop();
+      return `<option value="${esc(ch)}" title="${esc(ch)}">${esc(short)}</option>`;
+    }).join('');
+    chSel.value = curCh;
+  }
 
   if (r.counts) {
     $('rvCntIssues').textContent = fmt(r.counts.issues ?? 0);
@@ -3377,6 +3478,7 @@ async function loadReview() {
           </span>
         </div>
         <div style="display:flex;gap:6px">
+          ${it.history_count > 0 ? `<button class="btn btn-ghost btn-sm" data-rv-undo="${esc(it.id)}" title="撤销回上一版本">撤销</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-rv-confirm="${esc(it.id)}" title="确认无需翻译并清除告警">确认保留</button>
           <button class="btn btn-sm" data-rv-retrans="${esc(it.id)}">重翻</button>
           <button class="btn btn-primary btn-sm" data-rv-save="${esc(it.id)}">保存</button>
@@ -3386,10 +3488,12 @@ async function loadReview() {
         <div>
           <div class="hint" style="margin:0 0 4px">原文（${(it.src_texts || []).length} 段）</div>
           <div class="mono" style="font-size:12px;line-height:1.5;padding:7px 9px;background:var(--surface);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-word;min-height:108px;max-height:180px;overflow:auto">${esc((it.src_texts || []).join('\n---SEG---\n'))}</div>
+          ${(/[&§][0-9a-fk-orx]/i.test((it.src_texts || []).join(''))) ? `<div class="mc-preview">${renderMcPreview((it.src_texts || []).join('\n'))}</div>` : ''}
         </div>
         <div>
           <div class="hint" style="margin:0 0 4px">译文（<span class="mono">Ctrl+Enter</span> 保存，多段用 <span class="mono">---SEG---</span>）</div>
           <textarea data-rv-input="${esc(it.id)}" style="min-height:108px;max-height:220px;font-family:var(--font-sans);font-size:12.5px">${esc((it.dst_texts || []).join('\n---SEG---\n'))}</textarea>
+          ${(/[&§][0-9a-fk-orx]/i.test((it.dst_texts || []).join(''))) ? `<div class="mc-preview" data-rv-preview="${esc(it.id)}">${renderMcPreview((it.dst_texts || []).join('\n'))}</div>` : ''}
         </div>
       </div>
     </div>`).join('')}</div>`;
@@ -3413,6 +3517,8 @@ async function loadReview() {
     ta.addEventListener('input', () => {
       const card = wrap.querySelector(`[data-rv-card="${ta.dataset.rvInput}"]`);
       if (card) card.style.borderColor = 'var(--accent-border)';
+      const pv = wrap.querySelector(`[data-rv-preview="${ta.dataset.rvInput}"]`);
+      if (pv) pv.innerHTML = renderMcPreview(ta.value.replace(/\n?---SEG---\n?/g, '\n'));
     });
     ta.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -3437,6 +3543,24 @@ async function loadReview() {
           if (card) { card.style.borderColor = 'var(--ok-border)'; updateCardBadgesInPlace(card, res); }
           refreshDbStats(false);
         } else toast(res.error || '保存失败', 'err');
+      } finally { btn.disabled = false; }
+    });
+  });
+
+  wrap.querySelectorAll('[data-rv-undo]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.rvUndo;
+      const card = wrap.querySelector(`[data-rv-card="${id}"]`);
+      btn.disabled = true;
+      try {
+        const res = await api('/api/translations/undo', { id });
+        if (res.ok) {
+          toast('已撤销回上一版本', 'ok');
+          const ta = wrap.querySelector(`[data-rv-input="${id}"]`);
+          if (ta) ta.value = (res.dst_texts || []).join('\n---SEG---\n');
+          if (card) { card.style.borderColor = 'var(--accent-border)'; updateCardBadgesInPlace(card, res); }
+          refreshDbStats(false);
+        } else toast(res.error || '撤销失败', 'err');
       } finally { btn.disabled = false; }
     });
   });
@@ -3691,7 +3815,143 @@ document.addEventListener('keydown', e => {
     }
   }
   setInterval(checkHealth, 20000);
+  checkUpdateSilent();
+  bindJarDropZone();
 })();
+
+/* ---------------- v1.5 Helpers ---------------- */
+const MC_COLORS = {
+  '0':'#000000','1':'#0000aa','2':'#00aa00','3':'#00aaaa','4':'#aa0000','5':'#aa00aa','6':'#ffaa00','7':'#aaaaaa',
+  '8':'#555555','9':'#5555ff','a':'#55ff55','b':'#55ffff','c':'#ff5555','d':'#ff55ff','e':'#ffff55','f':'#ffffff',
+};
+function renderMcPreview(text) {
+  let color = '#e5e7eb', bold = false, italic = false, under = false, strike = false;
+  let out = '', buf = '';
+  const flush = () => {
+    if (!buf) return;
+    const st = `color:${color}` + (bold ? ';font-weight:700' : '') + (italic ? ';font-style:italic' : '') +
+      ((under || strike) ? `;text-decoration:${under ? 'underline' : ''}${under && strike ? ' ' : ''}${strike ? 'line-through' : ''}` : '');
+    out += `<span style="${st}">${esc(buf)}</span>`;
+    buf = '';
+  };
+  const s = String(text || '').replace(/\\n/g, '\n');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if ((ch === '&' || ch === '§') && i + 1 < s.length) {
+      const code = s[i + 1].toLowerCase();
+      if (MC_COLORS[code]) { flush(); color = MC_COLORS[code]; bold = italic = under = strike = false; i++; continue; }
+      if (code === 'l') { flush(); bold = true; i++; continue; }
+      if (code === 'o') { flush(); italic = true; i++; continue; }
+      if (code === 'n') { flush(); under = true; i++; continue; }
+      if (code === 'm') { flush(); strike = true; i++; continue; }
+      if (code === 'r') { flush(); color = '#e5e7eb'; bold = italic = under = strike = false; i++; continue; }
+    }
+    buf += ch;
+  }
+  flush();
+  return out;
+}
+
+async function openOutputFolder() {
+  const dir = $('out_dir').value.trim();
+  const r = await api('/api/fs/open', { path: dir || '' });
+  if (r.ok) toast('已打开输出目录', 'ok');
+  else toast(r.error || '打开目录失败', 'err');
+}
+
+async function checkUpdateSilent() {
+  try {
+    const r = await api('/api/update/check');
+    const b = $('updateBadge');
+    if (b && r.ok && r.has_update) {
+      b.textContent = `发现新版 v${r.latest}`;
+      b.href = r.url || 'https://github.com/lishen2004328/minepack/releases';
+      b.classList.remove('hidden');
+    }
+  } catch (e) {}
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const s = String(reader.result || '');
+      resolve(s.includes(',') ? s.split(',')[1] : s);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function importCommunityZipFile(input) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  toast(`正在导入社区汉化包 ${file.name}…`, 'info');
+  try {
+    const b64 = await fileToBase64(file);
+    const r = await api('/api/translations/import-zip', {
+      filename: file.name, content_b64: b64, project_root: $('rvProject').value || ''
+    });
+    if (r.ok) {
+      toast(`已导入 ${fmt(r.imported)} 条社区译文（${r.namespaces} 个命名空间）`, 'ok');
+      refreshDbStats(false);
+      loadReview();
+    } else toast(r.error || '导入失败', 'err');
+  } catch (e) {
+    toast('读取 zip 失败：' + e.message, 'err');
+  }
+}
+
+async function handleSingleJarFile(file) {
+  if (!file) return;
+  if (!/\.(jar|zip)$/i.test(file.name)) {
+    toast('仅支持拖入 .jar 或 .zip 文件', 'warn');
+    return;
+  }
+  toast(`正在解析 ${file.name}…`, 'info');
+  try {
+    const b64 = await fileToBase64(file);
+    const r = await api('/api/scan/upload', {
+      filename: file.name, content_b64: b64, include_embedded_json: $('include_embedded').checked
+    });
+    if (!r.ok) { toast(r.error || '解析失败', 'err'); return; }
+    $('path').value = r.path;
+    STATE.scan = r.scan;
+    renderScopeControls();
+    updateStepper();
+    const s = r.scan;
+    $('scanResult').innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">单文件模式</div><div class="kpi-val" style="font-size:15px">${esc(file.name)}</div></div>
+        <div class="kpi"><div class="kpi-label">命名空间</div><div class="kpi-val">${fmt(s.namespaces ?? 0)}</div></div>
+        <div class="kpi"><div class="kpi-label">待翻条目</div><div class="kpi-val accent">${fmt(s.item_count)}</div></div>
+        <div class="kpi"><div class="kpi-label">待翻字符</div><div class="kpi-val">${fmt(s.char_count)}</div></div>
+        ${s.estimate ? `<div class="kpi"><div class="kpi-label">预估费用 / 耗时</div><div class="kpi-val" style="font-size:17px">${s.estimate.cost_rmb > 0 ? '¥' + s.estimate.cost_rmb : '免费'}</div><div class="kpi-sub">约 ${fmtDur(s.estimate.est_seconds)}</div></div>` : ''}
+      </div>`;
+    log(`单文件扫描完成：${file.name}（${fmt(s.item_count)} 条 / ${fmt(s.char_count)} 字符）`, 'ok');
+    toast(`解析完成：${fmt(s.item_count)} 条待译`, 'ok');
+  } catch (e) {
+    toast('上传解析失败：' + e.message, 'err');
+  }
+}
+
+function handleSingleJarInput(input) {
+  const f = input.files?.[0];
+  input.value = '';
+  if (f) handleSingleJarFile(f);
+}
+
+function bindJarDropZone() {
+  const dz = $('jarDropZone');
+  if (!dz) return;
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('dragover'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('dragover'); }));
+  dz.addEventListener('drop', e => {
+    const f = e.dataTransfer?.files?.[0];
+    if (f) handleSingleJarFile(f);
+  });
+}
 </script>
 </body>
 </html>

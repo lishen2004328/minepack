@@ -14,11 +14,13 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# 必须原样保留的记号
+# 必须原样保留的记号（Titanium Shield 级保护）
 PLACEHOLDER_RE = re.compile(
     r'%(?:\d+\$)?[sd]'          # %s %d %1$s
     r'|%\.\d+f'                 # %.2f
     r'|\{[A-Za-z0-9_.]{1,40}\}'  # {name} {0}
+    r'|\$\([^)\n]{0,80}\)'       # Patchouli 宏 $(li) $(item) $(l:...)
+    r'|<(?:item|block|fluid|entity|tag):[^>\n]{1,100}>'  # <item:minecraft:diamond>
     r'|&[0-9a-fk-orA-FK-OR]'    # &a &l &r
     r'|§[0-9a-fk-orA-FK-OR]'    # §6
     r'|\\n'                     # 字面 \n

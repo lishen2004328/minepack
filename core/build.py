@@ -8,7 +8,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import adapters, qjson5, snbt
+from . import adapters, qjson5, scan, snbt
 
 
 MANIFEST_NAME = 'install_manifest.json'
@@ -17,6 +17,22 @@ BILINGUAL_MODES = ('off', 'auto', 'paren', 'newline', 'en_first')
 _LATIN_RE = re.compile(r'[A-Za-z]')
 _FMT_SPEC_RE = re.compile(r'%(?:\d+\$)?[-#+0,(]*\d*(?:\.\d+)?[a-zA-Z]|\{[A-Za-z0-9_.]{1,40}\}')
 _STRUCTURAL_RE = re.compile(r'^\s*\{(?:@[A-Za-z_]+|[A-Za-z_]+\\?:[^{}\n]*)\}\s*$')
+_COLOR_CODE_RE = re.compile(r'[&§][0-9a-fk-orA-FK-ORx]')
+
+
+def _key_allows_newline(source: str, key: str, src_text: str = '') -> bool:
+    """判断该条目的游戏内渲染器是否支持真正的 \\n 换行（避免显示 [LF] 方块）。
+
+    - FTB Quests：只有 .quest_desc 富文本描述支持换行；章节/标题/子标题/任务名全部为单行。
+    - Mod 语言文件：Minecraft 原版字体渲染器不会自动拆 \\n，仅当英文原文自带 \\n 时才允许换行，
+      确保 0% 出现 [LF] 乱码方块。
+    """
+    k = str(key or '')
+    if source == 'quests':
+        return k.endswith('.quest_desc')
+    if source == 'mods':
+        return '\n' in (src_text or '')
+    return False
 
 
 def normalize_bilingual(mode: str | bool | None) -> str:
@@ -28,8 +44,12 @@ def normalize_bilingual(mode: str | bool | None) -> str:
     return m if m in BILINGUAL_MODES else 'off'
 
 
-def format_bilingual(src: str, dst: str, mode: str, gray: str = '§7') -> str:
-    """将译文与原文拼成中英对照格式；自动跳过占位符、结构标签与未变化词条。"""
+def format_bilingual(src: str, dst: str, mode: str, gray: str = '§7', allow_newline: bool = True) -> str:
+    """将译文与原文拼成中英对照格式；自动跳过占位符、结构标签与未变化词条。
+
+    当 allow_newline=False 时（如任务章节标题、物品名、按钮标签等单行 UI），
+    即使选择 newline 模式也会自动改用单行括号对照，防止游戏字体渲染出 [LF] 方块。
+    """
     m = normalize_bilingual(mode)
     if m == 'off':
         return dst
@@ -47,15 +67,29 @@ def format_bilingual(src: str, dst: str, mode: str, gray: str = '§7') -> str:
         return dst
     if '$(' in s:
         return dst
+    s_clean = _COLOR_CODE_RE.sub('', s).strip() if gray else s
+    if not s_clean:
+        return dst
+    if s_clean.lower() == _COLOR_CODE_RE.sub('', d).strip().lower():
+        return dst
     multiline = ('\n' in s) or ('\n' in d)
+    use_nl = allow_newline and not ('\n' in s_clean and not allow_newline)
     if m == 'auto':
-        return f'{d}\n{gray}{s}' if (multiline or len(s) > 36) else f'{d} ({s})'
+        if use_nl and (multiline or len(s_clean) > 36):
+            return f'{d}\n{gray}{s_clean}'
+        return f'{d} ({s_clean})'
     if m == 'paren':
-        return f'{d}\n{gray}{s}' if multiline else f'{d} ({s})'
+        if use_nl and multiline:
+            return f'{d}\n{gray}{s_clean}'
+        return f'{d} ({s_clean})'
     if m == 'newline':
-        return f'{d}\n{gray}{s}'
+        if use_nl:
+            return f'{d}\n{gray}{s_clean}'
+        return f'{d} {gray}({s_clean})' if gray else f'{d} ({s_clean})'
     if m == 'en_first':
-        return f'{s}\n{gray}{d}' if multiline else f'{s} / {d}'
+        if use_nl and multiline:
+            return f'{s_clean}\n{gray}{d}'
+        return f'{s_clean} / {d}'
     return dst
 
 
@@ -234,9 +268,11 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
           pack_name: str = '整合包汉化补丁', pack_format: int = 34,
           install: bool = True, write_kubejs: bool = True,
           target_lang: str = 'zh_cn', enable_options: bool = False,
-          bilingual: str | bool | None = 'off') -> dict:
+          bilingual: str | bool | None = 'off',
+          bilingual_scopes: list[str] | str | None = None) -> dict:
     lang = (target_lang or 'zh_cn').lower()
     bi_mode = normalize_bilingual(bilingual)
+    bi_scopes = scan.normalize_scopes(bilingual_scopes) if bi_mode != 'off' else None
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     root = Path(scan_result['path'])
@@ -244,7 +280,16 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
         install = False
     tracker = _BackupTracker(root, out_dir, pack_name, lang) if install else None
     items = scan_result['items']
-    report = {'pack_name': pack_name, 'target_lang': lang, 'bilingual': bi_mode, 'mods': {}, 'quests': {}, 'files': [], 'warnings': []}
+    report = {
+        'pack_name': pack_name,
+        'target_lang': lang,
+        'bilingual': bi_mode,
+        'bilingual_scopes': sorted(bi_scopes) if bi_scopes else (['all'] if bi_mode != 'off' else []),
+        'mods': {}, 'quests': {}, 'files': [], 'warnings': [],
+    }
+
+    def _use_bi(it) -> bool:
+        return bi_mode != 'off' and (bi_scopes is None or scan.item_scope(it) in bi_scopes)
 
     # ---------- 1. mods：按命名空间合并 ----------
     by_ns: dict[str, dict[str, str]] = {}
@@ -258,9 +303,12 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
         val = tr[0]
         if not val.strip():
             continue
-        if bi_mode != 'off':
+        if _use_bi(it):
             src_txt = (it.get('texts') or [''])[0]
-            val = format_bilingual(src_txt, val, bi_mode, gray='§7')
+            val = format_bilingual(
+                src_txt, val, bi_mode, gray='§7',
+                allow_newline=_key_allows_newline('mods', it.get('key') or '', src_txt),
+            )
         by_ns.setdefault(it['ns'], {})[it['key']] = val
         mod_done += 1
     report['mods'] = {'namespaces': len(by_ns), 'keys': mod_done}
@@ -319,10 +367,11 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
                 continue
             tr = translations.get(it['id'])
             if tr:
-                if bi_mode != 'off':
+                if _use_bi(it):
                     srcs = it.get('texts') or []
+                    can_nl = _key_allows_newline('quests', it.get('key') or '')
                     quest_tr[it['key']] = [
-                        format_bilingual(srcs[i], tr[i], bi_mode, gray='&7') if i < len(srcs) else tr[i]
+                        format_bilingual(srcs[i], tr[i], bi_mode, gray='&7', allow_newline=can_nl) if i < len(srcs) else tr[i]
                         for i in range(len(tr))
                     ]
                 else:
@@ -352,10 +401,11 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
                     continue
                 tr = translations.get(it['id'])
                 if tr:
-                    if bi_mode != 'off':
+                    if _use_bi(it):
                         srcs = it.get('texts') or []
+                        can_nl = _key_allows_newline('quests', it.get('key') or '')
                         quest_tr[it['key']] = [
-                            format_bilingual(srcs[i], tr[i], bi_mode, gray='&7') if i < len(srcs) else tr[i]
+                            format_bilingual(srcs[i], tr[i], bi_mode, gray='&7', allow_newline=can_nl) if i < len(srcs) else tr[i]
                             for i in range(len(tr))
                         ]
                     else:

@@ -1529,14 +1529,31 @@
 
             <div class="field">
               <label class="fld" for="bilingual">输出对照模式（无需重翻，随时切换重建）</label>
-              <select id="bilingual">
+              <select id="bilingual" onchange="syncBilingualScopesUI()">
                 <option value="off">纯译文（默认）</option>
                 <option value="auto">中英对照 · 智能（短名括号 / 长文换行）</option>
                 <option value="paren">中英对照 · 括号：中文 (English)</option>
-                <option value="newline">中英对照 · 换行：中文 / 灰色原文</option>
+                <option value="newline">中英对照 · 灰字（长文换行 / 单行防 [LF]）</option>
                 <option value="en_first">中英对照 · 英中：English / 中文</option>
               </select>
-              <div class="hint" style="margin-top:4px">作用于模组语言文件与 FTB 任务书，自动跳过 %s 等占位符与结构标签。</div>
+              <div id="biScopeBox" style="display:none;margin-top:8px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-2)">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+                  <span style="font-size:11.5px;font-weight:600;color:var(--text-2)">哪些部分显示中英双语（未勾选保持纯中文）</span>
+                  <span style="display:flex;gap:4px">
+                    <button type="button" class="btn btn-ghost btn-sm" style="height:20px;padding:0 6px;font-size:11px" onclick="setBiScopePreset('all')">全选</button>
+                    <button type="button" class="btn btn-ghost btn-sm" style="height:20px;padding:0 6px;font-size:11px" onclick="setBiScopePreset('items_title')">仅物品+标题</button>
+                    <button type="button" class="btn btn-ghost btn-sm" style="height:20px;padding:0 6px;font-size:11px" onclick="setBiScopePreset('items')">仅物品</button>
+                  </span>
+                </div>
+                <div class="scope-grid" id="biScopeGrid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
+                  <label class="scope-pill"><input type="checkbox" value="mods_items" checked><span>物品 / 方块 / 实体</span></label>
+                  <label class="scope-pill"><input type="checkbox" value="mods_ui" checked><span>Mod 界面 / 提示</span></label>
+                  <label class="scope-pill"><input type="checkbox" value="mods_other" checked><span>Mod 书籍 / 其他</span></label>
+                  <label class="scope-pill"><input type="checkbox" value="quests_title" checked><span>任务标题 / 章节</span></label>
+                  <label class="scope-pill"><input type="checkbox" value="quests_desc" checked><span>任务长描述</span></label>
+                </div>
+              </div>
+              <div class="hint" style="margin-top:4px">单行标题/物品名自动避免 [LF] 方块；自动跳过 %s 占位符与结构标签。</div>
             </div>
 
             <label class="switch-row">
@@ -2402,6 +2419,8 @@ async function loadConfig() {
   $('include_embedded').checked = c.include_embedded_json !== false;
   if ($('enable_options')) $('enable_options').checked = !!c.enable_options;
   if ($('bilingual')) $('bilingual').value = c.bilingual || 'off';
+  applyBiScopes(c.bilingual_scopes);
+  syncBilingualScopesUI();
   if ($('target_lang')) $('target_lang').value = c.target_lang || 'zh_cn';
   if ($('prompt_preset')) $('prompt_preset').value = c.prompt_preset || 'default';
   if ($('system_prompt')) $('system_prompt').value = c.system_prompt || '';
@@ -2447,6 +2466,7 @@ function readConfig() {
     include_embedded_json: $('include_embedded').checked,
     enable_options: !!$('enable_options')?.checked,
     bilingual: $('bilingual')?.value || 'off',
+    bilingual_scopes: getSelectedBiScopes(),
     target_lang: $('target_lang')?.value || 'zh_cn',
     prompt_preset: $('prompt_preset')?.value || 'default',
     system_prompt: $('system_prompt')?.value.trim() || '',
@@ -2929,6 +2949,31 @@ async function stopJob() {
 }
 
 /* ---------------- Build ---------------- */
+function syncBilingualScopesUI() {
+  const box = $('biScopeBox');
+  if (!box) return;
+  box.style.display = (($('bilingual')?.value || 'off') === 'off') ? 'none' : 'block';
+}
+function getSelectedBiScopes() {
+  const boxes = [...document.querySelectorAll('#biScopeGrid input[type="checkbox"]')];
+  if (!boxes.length) return [];
+  const checked = boxes.filter(b => b.checked).map(b => b.value);
+  return checked.length === boxes.length ? [] : checked;
+}
+function applyBiScopes(scopes) {
+  const boxes = [...document.querySelectorAll('#biScopeGrid input[type="checkbox"]')];
+  const allow = (Array.isArray(scopes) && scopes.length) ? new Set(scopes) : null;
+  boxes.forEach(b => { b.checked = allow ? allow.has(b.value) : true; });
+}
+function setBiScopePreset(kind) {
+  const map = {
+    all: ['mods_items', 'mods_ui', 'mods_other', 'quests_title', 'quests_desc'],
+    items_title: ['mods_items', 'quests_title'],
+    items: ['mods_items'],
+  };
+  applyBiScopes(map[kind] || map.all);
+}
+
 async function doBuild() {
   const path = $('path').value.trim();
   if (!path) { toast('请先填写整合包实例目录', 'warn'); return; }
@@ -2945,6 +2990,7 @@ async function doBuild() {
       write_kubejs: $('write_kubejs').checked,
       enable_options: !!$('enable_options')?.checked,
       bilingual: $('bilingual')?.value || 'off',
+      bilingual_scopes: getSelectedBiScopes(),
       target_lang: $('target_lang')?.value || 'zh_cn',
     });
     if (!r.ok) {

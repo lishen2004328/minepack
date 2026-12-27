@@ -105,6 +105,8 @@ TOOLS = [
                 'write_kubejs': {'type': 'boolean'},
                 'bilingual': {'type': 'string', 'enum': ['off', 'auto', 'paren', 'newline', 'en_first'],
                               'description': '中英对照版模式（off=纯译文，auto=智能对照，paren=括号，newline=换行，en_first=英中）'},
+                'bilingual_scopes': {'type': 'array', 'items': {'type': 'string'},
+                                     'description': '双语生效范围列表（如 ["mods_items","quests_title"]）；留空表示全部生效，未列入的范围保持纯中文'},
             },
             'required': ['path'],
         },
@@ -272,7 +274,8 @@ def call_tool(name: str, args: dict) -> dict:
             pack_format=int(args.get('pack_format') or service.load_config().get('pack_format') or 34),
             install=bool(args.get('install', True)),
             write_kubejs=bool(args.get('write_kubejs', True)),
-            bilingual=args.get('bilingual'))
+            bilingual=args.get('bilingual'),
+            bilingual_scopes=args.get('bilingual_scopes'))
         return text_result(rep)
 
     if name == 'restore_pack':

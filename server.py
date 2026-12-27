@@ -230,7 +230,8 @@ class Handler(BaseHTTPRequestHandler):
                     write_kubejs=bool(data.get('write_kubejs', True)),
                     target_lang=(data.get('target_lang') or '').strip() or None,
                     enable_options=data.get('enable_options'),
-                    bilingual=data.get('bilingual'))
+                    bilingual=data.get('bilingual'),
+                    bilingual_scopes=data.get('bilingual_scopes'))
                 return self.json({'ok': True, 'report': rep})
             if u.path == '/api/restore':
                 path = (data.get('path') or '').strip().strip('"')

@@ -143,4 +143,4 @@ python build_desktop.py
 
 ## License
 
-仅供学习与个人整合包本地化使用。
+本项目采用 [MIT License](./LICENSE) 开源协议。

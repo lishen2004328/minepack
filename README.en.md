@@ -126,4 +126,4 @@ Pushing any `v*` tag triggers GitHub Actions on `windows-latest` to run syntax a
 
 ## License
 
-For personal Minecraft modpack localization and learning purposes.
+This project is licensed under the [MIT License](./LICENSE).

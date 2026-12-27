@@ -21,7 +21,7 @@
 **minepack** translates tens of thousands of strings across a Minecraft modpack — mod language files, KubeJS overrides, FTB Quests, Patchouli books, and GuideME/AE2 guides — using LLMs or Microsoft Translator, and packages the results directly into ready-to-use resource packs and quest language files.
 
 - **Zero third-party dependencies in the core engine**: runs on Python 3.9+ stdlib only (`http.server`, `urllib`, `zipfile`, `sqlite3`).
-- **Four frontends sharing one service layer (`service.py`)**: Web UI, standalone Windows desktop app (`minepack.exe`), CLI, and a **14-tool MCP Server**.
+- **Four frontends sharing one service layer (`service.py`)**: Web UI, standalone Windows desktop app (`minepack.exe`), CLI, and a **15-tool MCP Server**.
 
 ---
 

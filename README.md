@@ -21,7 +21,7 @@
 **minepack** 把 Minecraft 整合包里成千上万条英文文本（模组语言文件、KubeJS、FTB Quests 任务书、Patchouli 手册、GuideME/AE2 指南）交给 LLM 或微软翻译接口批量本地化，并直接产出可用的汉化资源包与任务书文件。
 
 - **核心引擎零第三方依赖**：只需 Python 3.9+ 标准库（`http.server` + `urllib` + `zipfile` + `sqlite3`）。
-- **四端共用同一套业务层（`service.py`）**：Web 界面、Windows 桌面端 exe（`pywebview` + 托盘）、CLI 命令行、以及 **14 工具 MCP Server**。
+- **四端共用同一套业务层（`service.py`）**：Web 界面、Windows 桌面端 exe（`pywebview` + 托盘）、CLI 命令行、以及 **15 工具 MCP Server**。
 
 ---
 

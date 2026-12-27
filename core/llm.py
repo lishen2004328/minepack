@@ -226,7 +226,7 @@ MC_FMT_RE = re.compile(
     r'|' + _MDX_TAG +
     r'|' + _MD_URL +
     r'|' + _FTB_TAG)
-_FMT_SLOT_RE = re.compile(r'\[\[(\d+)\]\]?')   # 末尾方括号偶尔被翻译服务吞掉，兼容 [[1] 形态
+_FMT_SLOT_RE = re.compile(r'\[{2,}\s*(\d+)\s*\]*|\[\s*(\d+)\s*\]{2,}')   # 兼容翻译服务增删方括号（[[[1]] / [[1] / [1]] / [[1]]]），彻底杜绝残留孤立 [ 或 ]
 
 
 def _fmt_tokens(text: str) -> list[tuple[bool, str]]:
@@ -259,15 +259,33 @@ def _protect_formats(texts: list[str]) -> tuple[list[str], list[list[str]]]:
     return safe, table
 
 
-def _restore_formats(text: str, codes: list[str]) -> str:
+def _restore_formats(text: str, codes: list[str], src: str = '') -> str:
     if not codes or not text:
         return text
 
     def repl(m):
-        i = int(m.group(1))
+        i = int(m.group(1) or m.group(2))
         return codes[i] if i < len(codes) else m.group(0)
 
-    return _FMT_SLOT_RE.sub(repl, text)
+    out = _FMT_SLOT_RE.sub(repl, text)
+    # 兜底清理 Edge 偶尔在占位符紧邻处多出的孤立 [ / ] / []（仅当数量超出原文时才删，绝不误伤合法 [Click Here]）
+    if not src or out.count('[') > src.count('['):
+        if not src or '[]' not in src:
+            out = re.sub(r'(?<=(?:/>|[&§]r))\s*\[\]', '', out)
+        pat_l = re.compile(r'\[(?=(?:[&§][0-9a-fk-orA-FK-ORx]|\$\(|</|<[A-Za-z]|%(?:\d+\$)?[sd]))')
+        while (not src or out.count('[') > src.count('[')):
+            nxt = pat_l.sub('', out, count=1)
+            if nxt == out:
+                break
+            out = nxt
+    if not src or out.count(']') > src.count(']'):
+        pat_r = re.compile(r'(?<=(?:/>|[&§][0-9a-fk-orA-FK-ORx]))\](?!\()')
+        while (not src or out.count(']') > src.count(']')):
+            nxt = pat_r.sub('', out, count=1)
+            if nxt == out:
+                break
+            out = nxt
+    return out
 
 
 def _codes_intact(src: str, dst: str) -> bool:
@@ -427,7 +445,7 @@ def translate_edge(cfg: LLMConfig, texts: list[str]) -> list[str]:
         got = _edge_raw(cfg, safe)
         for k, txt in enumerate(got):
             src = chunk[k]
-            fixed = _restore_formats(txt, table[k] if k < len(table) else [])
+            fixed = _restore_formats(txt, table[k] if k < len(table) else [], src=src)
             # 长文本里占位符偶发被吞/被重排，退回「按码切碎」再翻一次
             if MC_FMT_RE.search(src) and not _codes_intact(src, fixed):
                 fixed = _translate_split(cfg, src)

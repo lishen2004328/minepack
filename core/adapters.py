@@ -162,6 +162,40 @@ def find_guide_dirs(root: Path) -> list[tuple[str, Path]]:
     return found
 
 
+_LOCALE_DIR_RE = re.compile(r'^_[a-z]{2}_[a-z]{2}$', re.IGNORECASE)
+_FM_TITLE_RE = re.compile(r'^(\s*title:\s*)(["\']?)(.+?)\2\s*$')
+
+
+def _is_localized_guide_rel(rel_posix: str) -> bool:
+    return any(_LOCALE_DIR_RE.match(p) for p in Path(rel_posix).parts)
+
+
+def _guide_target_rel(gd: Path, rel: Path, locale: str) -> Path:
+    """按 GuideME / AE2 规范计算本地化文件路径。
+
+    - ae2guide/<page>.md -> ae2guide/_zh_cn/<page>.md
+    - guides/<guide_ns>/<guide_id>/<page>.md -> guides/<guide_ns>/<guide_id>/_zh_cn/<page>.md
+    """
+    if gd.name != 'ae2guide' and len(rel.parts) >= 3:
+        return Path(rel.parts[0]) / rel.parts[1] / locale / Path(*rel.parts[2:])
+    return Path(locale) / rel
+
+
+def _split_md_frontmatter_titles(text: str) -> list[tuple[int, str, str, str]]:
+    """提取 YAML frontmatter 中的 title 字段：[(行号, 前缀, 引号, 标题文本)]。"""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != '---':
+        return []
+    out: list[tuple[int, str, str, str]] = []
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == '---':
+            break
+        m = _FM_TITLE_RE.match(lines[idx])
+        if m and _translatable(m.group(3)):
+            out.append((idx, m.group(1), m.group(2), m.group(3)))
+    return out
+
+
 def _split_md_lines(text: str) -> list[tuple[int, str]]:
     """提取可翻译的 Markdown 正文行（跳过 frontmatter 与围栏代码块）。"""
     lines = text.splitlines()
@@ -196,13 +230,24 @@ def scan_guides(root: Path) -> tuple[list[dict], dict]:
     for ns, gd in dirs:
         for mf in sorted(gd.rglob('*.md')):
             rel = mf.relative_to(gd).as_posix()
-            if rel.startswith('_zh_cn/'):
+            if _is_localized_guide_rel(rel):
                 continue
             try:
                 text = mf.read_text(encoding='utf-8-sig', errors='replace')
             except Exception:
                 continue
             files += 1
+            for ln, _, _, title_txt in _split_md_frontmatter_titles(text):
+                key = f'{ns}|{rel}#FM{ln + 1}'
+                items.append({
+                    'id': _item_id('guide', ns, key),
+                    'source': 'guide',
+                    'ns': ns,
+                    'key': key,
+                    'kind': 'md',
+                    'texts': [title_txt],
+                    'file': str(mf.relative_to(root).as_posix()),
+                })
             for ln, line in _split_md_lines(text):
                 key = f'{ns}|{rel}#L{ln + 1}'
                 items.append({
@@ -217,20 +262,26 @@ def scan_guides(root: Path) -> tuple[list[dict], dict]:
     return items, {'guides': len(dirs), 'files': files, 'items': len(items)}
 
 
-def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path, install: bool = True) -> dict:
+def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path,
+                 install: bool = True, target_lang: str = 'zh_cn') -> dict:
     dirs = find_guide_dirs(root)
     if not dirs:
         return {}
+    locale = f'_{(target_lang or "zh_cn").lower()}'
     out_base = out_dir / 'guides_zh_cn'
     if out_base.exists():
         shutil.rmtree(out_base)
     files_written = 0
     replaced = 0
     for ns, gd in dirs:
-        zh_dir = gd / '_zh_cn'
+        # 清理旧版本误写在 guides/_zh_cn/ 顶层的错误目录
+        if install and gd.name != 'ae2guide':
+            stale = gd / locale
+            if stale.is_dir():
+                shutil.rmtree(stale)
         for mf in sorted(gd.rglob('*.md')):
             rel = mf.relative_to(gd)
-            if rel.as_posix().startswith('_zh_cn/'):
+            if _is_localized_guide_rel(rel.as_posix()):
                 continue
             try:
                 text = mf.read_text(encoding='utf-8-sig', errors='replace')
@@ -238,6 +289,17 @@ def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path, 
                 continue
             lines = text.splitlines()
             changed = 0
+            for ln, prefix, quote, _ in _split_md_frontmatter_titles(text):
+                key = f'{ns}|{rel.as_posix()}#FM{ln + 1}'
+                iid = _item_id('guide', ns, key)
+                tr = translations.get(iid)
+                if tr and tr[0].strip():
+                    val = tr[0].strip().replace('\n', ' ')
+                    q = quote or ('"' if ':' in val else '')
+                    if q == '"':
+                        val = val.replace('"', '\\"')
+                    lines[ln] = f'{prefix}{q}{val}{q}'
+                    changed += 1
             for ln, _ in _split_md_lines(text):
                 key = f'{ns}|{rel.as_posix()}#L{ln + 1}'
                 iid = _item_id('guide', ns, key)
@@ -249,11 +311,12 @@ def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path, 
                 continue
             replaced += changed
             out_txt = '\n'.join(lines) + ('\n' if text.endswith('\n') else '')
-            dest = out_base / ns / rel
+            target_rel = _guide_target_rel(gd, rel, locale)
+            dest = out_base / ns / target_rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(out_txt, encoding='utf-8')
             if install:
-                target = zh_dir / rel
+                target = gd / target_rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(out_txt, encoding='utf-8')
             files_written += 1
@@ -301,7 +364,7 @@ def _scan_jar_docs_archive(zf: zipfile.ZipFile, label: str, items: list[dict], s
         mg = _JAR_GUIDE_RE.match(name)
         if mg:
             ns, rel = mg.groups()
-            if rel.startswith('_zh_cn/'):
+            if _is_localized_guide_rel(rel):
                 continue
             try:
                 text = zf.read(name).decode('utf-8-sig', errors='replace')

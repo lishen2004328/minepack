@@ -213,6 +213,7 @@ _EDGE_DNS_DEAD = False   # 本进程内一旦发现 DNS 路由被阻断，后续
 _FTB_TAG = r'\{@[A-Za-z_]+[^{}\n]*\}|\{[A-Za-z_]+\\?:[^{}\n]*\}'
 _PATCHOULI_MACRO = r'\$\([^)\n]{0,80}\)'
 _ITEM_TAG = r'<(?:item|block|fluid|entity|tag):[^>\n]{1,100}>'
+_MDX_TAG = r'</?[A-Za-z][A-Za-z0-9_]*(?:\s+[^>\n]*?)?/?>'
 _MD_URL = r'(?<=\]\()https?://[^)\s]+'
 MC_FMT_RE = re.compile(
     r'\\n'
@@ -222,6 +223,7 @@ MC_FMT_RE = re.compile(
     r'|\n'
     r'|' + _PATCHOULI_MACRO +
     r'|' + _ITEM_TAG +
+    r'|' + _MDX_TAG +
     r'|' + _MD_URL +
     r'|' + _FTB_TAG)
 _FMT_SLOT_RE = re.compile(r'\[\[(\d+)\]\]?')   # 末尾方括号偶尔被翻译服务吞掉，兼容 [[1] 形态

@@ -183,7 +183,7 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
     if p_rep:
         report['patchouli'] = p_rep
         report['files'].append(p_rep['out'])
-    g_rep = adapters.build_guides(root, translations, out_dir, install=install)
+    g_rep = adapters.build_guides(root, translations, out_dir, install=install, target_lang=lang)
     if g_rep:
         report['guides'] = g_rep
         report['files'].append(g_rep['out'])

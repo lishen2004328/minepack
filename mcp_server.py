@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 import service                      # noqa: E402
+from core import __version__ as APP_VERSION  # noqa: E402
 from core.job import drain          # noqa: E402
 
 TOOLS = [
@@ -299,7 +300,7 @@ def handle(msg: dict):
         return {'jsonrpc': '2.0', 'id': mid, 'result': {
             'protocolVersion': msg.get('params', {}).get('protocolVersion', '2024-11-05'),
             'capabilities': {'tools': {'listChanged': False}},
-            'serverInfo': {'name': 'minepack', 'version': '1.3.0'}}}
+            'serverInfo': {'name': 'minepack', 'version': APP_VERSION}}}
     if method in ('notifications/initialized', 'initialized'):
         return None
     if method == 'ping':

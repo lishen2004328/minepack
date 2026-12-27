@@ -185,7 +185,8 @@ def store_for(path: str) -> TranslationStore:
 
 def translate(path: str, limit: int = 0, retranslate: bool = False,
               overrides: dict | None = None, include_embedded_json: bool | None = None,
-              scopes: list[str] | str | None = None, upgrade_from: str = '') -> dict:
+              scopes: list[str] | str | None = None, upgrade_from: str = '',
+              namespaces: list[str] | str | None = None) -> dict:
     cfg = merge_config(overrides)
     if include_embedded_json is not None:
         cfg['include_embedded_json'] = bool(include_embedded_json)
@@ -201,9 +202,9 @@ def translate(path: str, limit: int = 0, retranslate: bool = False,
     all_items = res.get('items') or []
     if not all_items:
         raise ValueError('没有扫到可翻译条目，检查路径是否为整合包实例根目录')
-    items = scanner.filter_items(all_items, scopes)
+    items = scanner.filter_items(all_items, scopes, namespaces=namespaces)
     if not items:
-        raise ValueError('所选翻译范围内没有待翻译条目')
+        raise ValueError('所选翻译范围或命名空间内没有待翻译条目')
     job = start_translate(manager(), path, items, llm.LLMConfig.from_dict(cfg),
                           int(limit or 0), bool(retranslate), str(upgrade_from or ''))
     snap = job.snapshot()
@@ -212,12 +213,14 @@ def translate(path: str, limit: int = 0, retranslate: bool = False,
     return snap
 
 
-# ---------------- 译文复核、搜索、单条重翻、导入导出 ----------------
+# ---------------- 译文复核、搜索、单条/批量重翻、确认保留、导入导出 ----------------
 def review_translations(project_root: str | None = None, only_flagged: bool = False,
                         flag: str | None = None, origin: str | None = None,
                         provider: str | None = None, q: str | None = None,
-                        source: str | None = None, limit: int = 50, offset: int = 0) -> dict:
-    total, rows = db().query_translations(
+                        source: str | None = None, bucket: str | None = None,
+                        limit: int = 50, offset: int = 0) -> dict:
+    d = db()
+    total, rows = d.query_translations(
         project_root=project_root or None,
         only_flagged=bool(only_flagged),
         flag=(flag or '').strip() or None,
@@ -225,24 +228,41 @@ def review_translations(project_root: str | None = None, only_flagged: bool = Fa
         provider=(provider or '').strip() or None,
         q=(q or '').strip() or None,
         source=(source or '').strip() or None,
+        bucket=(bucket or '').strip() or None,
         limit=int(limit or 50),
         offset=int(offset or 0),
     )
-    return {'total': total, 'items': rows, 'limit': int(limit or 50), 'offset': int(offset or 0)}
+    return {
+        'total': total,
+        'items': rows,
+        'counts': d.review_counts(project_root or None),
+        'limit': int(limit or 50),
+        'offset': int(offset or 0),
+    }
 
 
-def update_translation(item_id: str, dst_texts: list[str]) -> dict:
+def update_translation(item_id: str, dst_texts: list[str], clear_flags: bool = False) -> dict:
     it = db().get_item_for_retranslate(item_id)
     if not it:
         raise ValueError(f'条目不存在: {item_id}')
     if not isinstance(dst_texts, list) or not dst_texts:
         raise ValueError('译文不能为空')
-    qa = validate.check_item(list(it['texts']), [str(x) for x in dst_texts])
+    clean = [str(x) for x in dst_texts]
+    qa = validate.check_item(list(it['texts']), clean)
+    warns = [] if clear_flags else list(qa.warns)
+    qa_out = {'score': 100.0, 'fails': [], 'warns': warns}
     store = store_for('')
-    store.put(item_id, [str(x) for x in dst_texts], src_texts=list(it['texts']),
-              provider='manual', model='', qa={'score': 100.0, 'fails': [], 'warns': qa.warns},
-              origin='manual')
-    return {'ok': True, 'id': item_id, 'qa': qa.as_dict(), 'dst_texts': dst_texts}
+    store.put(item_id, clean, src_texts=list(it['texts']),
+              provider='manual', model='', qa=qa_out, origin='manual')
+    return {
+        'ok': True, 'id': item_id, 'qa_score': 100.0, 'qa_flags': warns,
+        'origin': 'manual', 'provider': 'manual', 'dst_texts': clean,
+    }
+
+
+def confirm_translations(item_ids: list[str]) -> dict:
+    cnt = db().confirm_translations(item_ids)
+    return {'ok': True, 'confirmed': cnt}
 
 
 def retranslate_one(item_id: str, overrides: dict | None = None) -> dict:
@@ -260,8 +280,41 @@ def retranslate_one(item_id: str, overrides: dict | None = None) -> dict:
     qa = validate.check_item(list(it['texts']), texts)
     store_for('').put(item_id, texts, src_texts=list(it['texts']),
                       provider=cfg.provider, model=cfg.model, qa=qa.as_dict(), origin='llm')
-    return {'ok': True, 'id': item_id, 'dst_texts': texts, 'provider': cfg.provider,
-            'model': cfg.model, 'qa': qa.as_dict()}
+    return {
+        'ok': True, 'id': item_id, 'dst_texts': texts, 'provider': cfg.provider,
+        'model': cfg.model, 'origin': 'llm', 'qa_score': qa.score,
+        'qa_flags': list(qa.fails) + list(qa.warns), 'qa': qa.as_dict(),
+    }
+
+
+def retranslate_batch(item_ids: list[str], overrides: dict | None = None) -> dict:
+    clean = [str(i).strip() for i in (item_ids or []) if str(i).strip()]
+    if not clean:
+        return {'ok': True, 'results': [], 'errors': []}
+    d = db()
+    items = [it for iid in clean if (it := d.get_item_for_retranslate(iid))]
+    if not items:
+        return {'ok': True, 'results': [], 'errors': ['未找到对应条目']}
+    cfg = llm.LLMConfig.from_dict(merge_config(overrides))
+    errs: list[str] = []
+    mapping = llm.translate_batch(cfg, items, lambda iid, msg: errs.append(f'{iid}: {msg}'))
+    store = store_for('')
+    results = []
+    for it in items:
+        texts = mapping.get(it['id'])
+        if not texts:
+            errs.append(f"{it['id']}: 未返回译文")
+            continue
+        if getattr(cfg, 'provider', '') in ('bing', 'edge'):
+            texts = [glossary().apply(t) for t in texts]
+        qa = validate.check_item(list(it['texts']), texts)
+        store.put(it['id'], texts, src_texts=list(it['texts']),
+                  provider=cfg.provider, model=cfg.model, qa=qa.as_dict(), origin='llm')
+        results.append({
+            'id': it['id'], 'dst_texts': texts, 'provider': cfg.provider,
+            'origin': 'llm', 'qa_score': qa.score, 'qa_flags': list(qa.fails) + list(qa.warns),
+        })
+    return {'ok': True, 'results': results, 'errors': errs[:20]}
 
 
 def export_translations(project_root: str | None = None) -> list[dict]:

@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import service
+from core import __version__ as APP_VERSION
 from core.job import drain
 
 WEB = service.WEB
@@ -79,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path.startswith('/static/'):
                 return self.static(u.path[len('/static/'):])
             if u.path == '/api/health':
-                return self.json({'ok': True, 'version': '1.3.0', 'time': time.time(),
+                return self.json({'ok': True, 'version': APP_VERSION, 'time': time.time(),
                                   'db': str(service.DB_PATH)})
             if u.path == '/api/config':
                 return self.json({'ok': True, 'config': service.public_config()})
@@ -105,6 +106,7 @@ class Handler(BaseHTTPRequestHandler):
                     provider=arg('provider') or None,
                     q=arg('q') or None,
                     source=(arg('source') or None),
+                    bucket=arg('bucket') or None,
                     limit=int(arg('limit', '50') or 50),
                     offset=int(arg('offset', '0') or 0),
                 )
@@ -140,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 return self.json({
                     'ok': True,
-                    'version': '1.3.0',
+                    'version': APP_VERSION,
                     'transport': 'stdio',
                     'command': py,
                     'script': script,
@@ -181,7 +183,8 @@ class Handler(BaseHTTPRequestHandler):
                                          data.get('config'),
                                          data.get('include_embedded_json'),
                                          data.get('scopes'),
-                                         str(data.get('upgrade_from') or ''))
+                                         str(data.get('upgrade_from') or ''),
+                                         data.get('namespaces'))
                 return self.json({'ok': True, 'job': snap})
             if u.path == '/api/job/stop':
                 job = service.manager().get(data.get('id') or '')
@@ -226,10 +229,17 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/translations/update':
                 return self.json(service.update_translation(
                     str(data.get('id') or '').strip(),
-                    data.get('dst_texts') or []))
+                    data.get('dst_texts') or [],
+                    bool(data.get('clear_flags', False))))
+            if u.path == '/api/translations/confirm':
+                return self.json(service.confirm_translations(data.get('ids') or []))
             if u.path == '/api/translations/retranslate':
                 return self.json(service.retranslate_one(
                     str(data.get('id') or '').strip(),
+                    data.get('config')))
+            if u.path == '/api/translations/retranslate-batch':
+                return self.json(service.retranslate_batch(
+                    data.get('ids') or [],
                     data.get('config')))
             if u.path == '/api/translations/import':
                 return self.json(service.import_translations(

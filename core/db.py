@@ -264,7 +264,7 @@ class DB:
     def _build_review_where(self, project_root: str | None = None, only_flagged: bool = False,
                             flag: str | None = None, origin: str | None = None,
                             provider: str | None = None, q: str | None = None,
-                            source: str | None = None):
+                            source: str | None = None, bucket: str | None = None):
         clauses = []
         args = []
         joins = 'FROM translations t LEFT JOIN items i ON i.id = t.item_id'
@@ -272,7 +272,13 @@ class DB:
             joins += ' JOIN project_items pi ON pi.item_id = t.item_id'
             clauses.append('pi.project_root = ?')
             args.append(project_root)
-        if only_flagged:
+        if bucket == 'issues':
+            clauses.append('(t.qa_flags IS NOT NULL AND t.qa_flags != "[]" AND t.origin != "kept")')
+        elif bucket == 'kept':
+            clauses.append('t.origin = "kept"')
+        elif bucket == 'manual':
+            clauses.append('t.origin = "manual"')
+        elif only_flagged:
             clauses.append('(t.qa_flags IS NOT NULL AND t.qa_flags != "[]")')
         if flag:
             clauses.append('t.qa_flags LIKE ?')
@@ -293,13 +299,37 @@ class DB:
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
         return joins, where, args
 
+    def review_counts(self, project_root: str | None = None) -> dict:
+        if project_root:
+            row = self.one(
+                'SELECT COUNT(*) total, '
+                'SUM(CASE WHEN t.qa_flags IS NOT NULL AND t.qa_flags!="[]" AND t.origin!="kept" THEN 1 ELSE 0 END) issues, '
+                'SUM(CASE WHEN t.origin="kept" THEN 1 ELSE 0 END) kept, '
+                'SUM(CASE WHEN t.origin="manual" THEN 1 ELSE 0 END) manual '
+                'FROM translations t JOIN project_items pi ON pi.item_id = t.item_id '
+                'WHERE pi.project_root=?', (project_root,))
+        else:
+            row = self.one(
+                'SELECT COUNT(*) total, '
+                'SUM(CASE WHEN qa_flags IS NOT NULL AND qa_flags!="[]" AND origin!="kept" THEN 1 ELSE 0 END) issues, '
+                'SUM(CASE WHEN origin="kept" THEN 1 ELSE 0 END) kept, '
+                'SUM(CASE WHEN origin="manual" THEN 1 ELSE 0 END) manual '
+                'FROM translations')
+        return {
+            'total': int((row['total'] or 0) if row else 0),
+            'issues': int((row['issues'] or 0) if row else 0),
+            'kept': int((row['kept'] or 0) if row else 0),
+            'manual': int((row['manual'] or 0) if row else 0),
+        }
+
     def query_translations(self, project_root: str | None = None, only_flagged: bool = False,
                            flag: str | None = None, origin: str | None = None,
                            provider: str | None = None, q: str | None = None,
-                           source: str | None = None, limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
+                           source: str | None = None, bucket: str | None = None,
+                           limit: int = 50, offset: int = 0) -> tuple[int, list[dict]]:
         joins, where, args = self._build_review_where(
             project_root=project_root, only_flagged=only_flagged, flag=flag,
-            origin=origin, provider=provider, q=q, source=source)
+            origin=origin, provider=provider, q=q, source=source, bucket=bucket)
         total = int(self.scalar(f'SELECT COUNT(*) {joins}{where}', tuple(args)))
         sql = (
             'SELECT t.item_id, t.texts AS dst_texts, t.provider, t.model, t.ts, t.qa_score, '
@@ -340,6 +370,19 @@ class DB:
                 'origin': r['origin'] or 'llm',
             })
         return total, out
+
+    def confirm_translations(self, item_ids: list[str]) -> int:
+        import time
+        clean = [str(i).strip() for i in (item_ids or []) if str(i).strip()]
+        if not clean:
+            return 0
+        now = time.time()
+        with self._lock:
+            cur = self.conn.executemany(
+                "UPDATE translations SET qa_score=100.0, qa_flags=NULL, origin='manual', ts=? WHERE item_id=?",
+                [(now, iid) for iid in clean])
+            self.conn.commit()
+            return cur.rowcount or len(clean)
 
     def get_item_for_retranslate(self, item_id: str) -> dict | None:
         r = self.one('SELECT id, source, ns, key, kind, texts, file FROM items WHERE id=?', (item_id,))

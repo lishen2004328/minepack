@@ -76,11 +76,24 @@ def normalize_scopes(scopes) -> set[str] | None:
     return out or None
 
 
-def filter_items(items, scopes) -> list:
+def filter_items(items, scopes, namespaces=None) -> list:
     allow = normalize_scopes(scopes)
-    if not allow:
-        return list(items)
-    return [it for it in items if item_scope(it) in allow]
+    ns_allow = None
+    if namespaces:
+        if isinstance(namespaces, str):
+            ns_list = [x.strip().lower() for x in namespaces.split(',') if x.strip()]
+        else:
+            ns_list = [str(x).strip().lower() for x in namespaces if str(x).strip()]
+        if ns_list:
+            ns_allow = set(ns_list)
+    out = []
+    for it in items:
+        if allow and item_scope(it) not in allow:
+            continue
+        if ns_allow and str(it['ns'] or '').lower() not in ns_allow:
+            continue
+        out.append(it)
+    return out
 
 
 def scope_counts(items) -> dict[str, dict]:

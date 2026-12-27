@@ -1441,6 +1441,10 @@
                 <span class="switch"><input type="checkbox" id="upgrade_edge"><span class="switch-track"></span></span>
                 仅升级重翻 <span class="mono">edge</span> 直译条目（用于 LLM 精翻升级）
               </label>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+                <span class="hint" style="margin:0;white-space:nowrap">指定模组（可选）：</span>
+                <input id="filter_ns" type="text" placeholder="如 mekanism,create（留空=全部）" style="height:28px;font-size:12px;font-family:var(--font-mono)">
+              </div>
             </div>
 
             <div class="trans-actions">
@@ -1589,7 +1593,7 @@
             <div class="card-title-wrap">
               <div>
                 <h2 class="card-title">译文复核与搜索</h2>
-                <div class="card-desc">筛查质检告警（<span class="mono">no_cjk</span> / <span class="mono">kept</span> / <span class="mono">term:*</span>），支持人工校对、单条重翻与词库导入导出</div>
+                <div class="card-desc">默认聚焦<b>真实异常</b>（排除专名/保留原文），支持批量确认、批量重翻、快捷键 <span class="mono">Ctrl+Enter</span> 保存与词库导入导出</div>
               </div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -1605,9 +1609,16 @@
             </div>
           </div>
 
+          <div class="filter-bar" id="rvBucketBar" style="margin-bottom:10px">
+            <button type="button" class="filter-pill active" data-bucket="issues">真实异常<span class="cnt" id="rvCntIssues">0</span></button>
+            <button type="button" class="filter-pill" data-bucket="kept">保留原文<span class="cnt" id="rvCntKept">0</span></button>
+            <button type="button" class="filter-pill" data-bucket="manual">已人工校对<span class="cnt" id="rvCntManual">0</span></button>
+            <button type="button" class="filter-pill" data-bucket="all">全部译文<span class="cnt" id="rvCntAll">0</span></button>
+          </div>
+
           <div class="toolbar" style="margin-bottom:10px">
-            <select id="rvProject" style="width:auto;min-width:160px"><option value="">全部整合包</option></select>
-            <select id="rvSource" style="width:auto;min-width:110px">
+            <select id="rvProject" style="width:auto;min-width:155px"><option value="">全部整合包</option></select>
+            <select id="rvSource" style="width:auto;min-width:105px">
               <option value="">全部来源</option>
               <option value="mods">mods</option>
               <option value="quests">quests</option>
@@ -1631,12 +1642,16 @@
               <option value="manual">manual</option>
               <option value="imported">imported</option>
             </select>
-            <input id="rvQuery" class="grow" type="text" placeholder="搜索 key / 英文原文 / 中文译文…">
-            <label class="switch-inline" style="font-size:12px">
-              <span class="switch"><input type="checkbox" id="rvOnlyFlagged" checked><span class="switch-track"></span></span>
-              仅待复核
-            </label>
+            <input id="rvQuery" class="grow" type="text" placeholder="搜索 key / 英文原文 / 中文译文（回车查询）…">
             <button class="btn btn-primary btn-sm" onclick="STATE.rvOffset=0;loadReview()">查询</button>
+          </div>
+
+          <div id="rvBatchBar" class="hidden" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:var(--radius-md);background:var(--accent-soft);border:1px solid var(--accent-border)">
+            <label class="switch-inline" style="font-size:12px;color:var(--text)"><input type="checkbox" id="rvSelectAll" style="width:14px;height:14px;accent-color:var(--accent)">全选本页</label>
+            <span class="badge badge-acc" id="rvSelectedCount">已选 0 条</span>
+            <button class="btn btn-sm" onclick="batchConfirmSelected()">批量确认保留</button>
+            <button class="btn btn-primary btn-sm" id="btnRvBatchRetrans" onclick="batchRetranslateSelected()">批量重翻</button>
+            <button class="btn btn-ghost btn-sm" onclick="clearReviewSelection()">取消选择</button>
           </div>
 
           <div id="reviewTableWrap"></div>
@@ -1994,6 +2009,9 @@ const STATE = {
   rvOffset: 0,
   rvLimit: 30,
   rvTotal: 0,
+  rvBucket: 'issues',
+  rvRows: [],
+  rvSelected: new Set(),
   glossary: {},
   glossaryDirty: false,
   keySet: false,
@@ -2628,7 +2646,9 @@ async function startTranslate() {
 
   const scopes = STATE.scopes.length === SCOPE_LIST.length ? null : [...STATE.scopes];
   const upgradeFrom = $('upgrade_edge')?.checked ? 'edge' : '';
-  log(scopes ? `正在提交翻译任务（范围：${scopes.join(', ')}${upgradeFrom ? '，升级 edge' : ''}）…` : `正在提交翻译任务（全部范围${upgradeFrom ? '，升级 edge' : ''}）…`);
+  const nsRaw = $('filter_ns')?.value.trim() || '';
+  const namespaces = nsRaw ? nsRaw.split(/[,，\s]+/).filter(Boolean) : null;
+  log(scopes ? `正在提交翻译任务（范围：${scopes.join(', ')}${upgradeFrom ? '，升级 edge' : ''}${namespaces ? '，模组 ' + namespaces.join(',') : ''}）…` : `正在提交翻译任务（全部范围${upgradeFrom ? '，升级 edge' : ''}${namespaces ? '，模组 ' + namespaces.join(',') : ''}）…`);
   setJobUiState('pending');
   const r = await api('/api/translate', {
     path,
@@ -2637,6 +2657,7 @@ async function startTranslate() {
     include_embedded_json: $('include_embedded').checked,
     scopes,
     upgrade_from: upgradeFrom,
+    namespaces,
     config: cfg,
   });
   if (!r.ok) {
@@ -3056,10 +3077,104 @@ function syncReviewProjectOptions() {
   sel.value = cur;
 }
 
+function syncReviewBatchBar() {
+  const bar = $('rvBatchBar');
+  if (!bar) return;
+  const n = STATE.rvSelected.size;
+  bar.classList.toggle('hidden', n === 0);
+  $('rvSelectedCount').textContent = `已选 ${n} 条`;
+  const allCb = $('rvSelectAll');
+  if (allCb) allCb.checked = STATE.rvRows.length > 0 && STATE.rvRows.every(r => STATE.rvSelected.has(r.id));
+}
+
+function clearReviewSelection() {
+  STATE.rvSelected.clear();
+  document.querySelectorAll('[data-rv-check]').forEach(cb => cb.checked = false);
+  syncReviewBatchBar();
+}
+
+function updateCardBadgesInPlace(card, rec) {
+  const badgesEl = card.querySelector('[data-rv-badges]');
+  if (!badgesEl) return;
+  const flags = rec.qa_flags || [];
+  const score = rec.qa_score;
+  badgesEl.innerHTML = [
+    `<span class="badge ${rec.origin === 'manual' ? 'badge-ok' : (rec.origin === 'kept' ? 'badge-warn' : '')}">${esc(rec.origin || 'manual')} · ${esc(rec.provider || '—')}</span>`,
+    score != null ? `<span class="badge ${score >= 95 ? 'badge-ok' : (score >= 80 ? 'badge-warn' : 'badge-err')}">QA ${score}</span>` : '',
+    ...flags.map(f => String(f).startsWith('term:')
+      ? `<button type="button" class="badge badge-warn" style="cursor:pointer" data-add-term="${esc(String(f).slice(5))}" title="点击去术语表添加">${esc(f)}</button>`
+      : `<span class="badge badge-warn">${esc(f)}</span>`),
+  ].join('');
+  badgesEl.querySelectorAll('[data-add-term]').forEach(b => b.addEventListener('click', () => {
+    switchView('glossary');
+    $('gNewEn').value = b.dataset.addTerm;
+    $('gNewZh').focus();
+    toast(`已填入术语「${b.dataset.addTerm}」`, 'info');
+  }));
+}
+
+async function batchConfirmSelected() {
+  const ids = [...STATE.rvSelected];
+  if (!ids.length) return;
+  const res = await api('/api/translations/confirm', { ids });
+  if (res.ok) {
+    toast(`已确认保留 ${res.confirmed} 条`, 'ok');
+    clearReviewSelection();
+    refreshDbStats(false);
+    loadReview();
+  } else toast(res.error || '操作失败', 'err');
+}
+
+async function batchRetranslateSelected() {
+  const ids = [...STATE.rvSelected];
+  if (!ids.length) return;
+  const btn = $('btnRvBatchRetrans');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/translations/retranslate-batch', { ids });
+    if (res.ok) {
+      toast(`批量重翻完成：成功 ${res.results.length} 条${res.errors?.length ? `，失败 ${res.errors.length}` : ''}`, res.errors?.length ? 'warn' : 'ok');
+      (res.results || []).forEach(rec => {
+        const card = document.querySelector(`[data-rv-card="${rec.id}"]`);
+        if (card) {
+          const ta = card.querySelector(`[data-rv-input="${rec.id}"]`);
+          if (ta) ta.value = (rec.dst_texts || []).join('\n---SEG---\n');
+          card.style.borderColor = 'var(--ok-border)';
+          updateCardBadgesInPlace(card, rec);
+        }
+      });
+      clearReviewSelection();
+      refreshDbStats(false);
+    } else toast(res.error || '批量重翻失败', 'err');
+  } finally { btn.disabled = false; }
+}
+
+document.querySelectorAll('#rvBucketBar .filter-pill').forEach(btn => {
+  btn.addEventListener('click', () => {
+    STATE.rvBucket = btn.dataset.bucket;
+    STATE.rvOffset = 0;
+    clearReviewSelection();
+    document.querySelectorAll('#rvBucketBar .filter-pill').forEach(b => b.classList.toggle('active', b === btn));
+    loadReview();
+  });
+});
+['rvProject', 'rvSource', 'rvFlag', 'rvProvider'].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener('change', () => { STATE.rvOffset = 0; loadReview(); });
+});
+if ($('rvQuery')) $('rvQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { STATE.rvOffset = 0; loadReview(); } });
+if ($('rvSelectAll')) $('rvSelectAll').addEventListener('change', e => {
+  const checked = e.target.checked;
+  STATE.rvRows.forEach(r => { if (checked) STATE.rvSelected.add(r.id); else STATE.rvSelected.delete(r.id); });
+  document.querySelectorAll('[data-rv-check]').forEach(cb => cb.checked = checked);
+  syncReviewBatchBar();
+});
+
 function pageReview(delta) {
   const next = STATE.rvOffset + delta * STATE.rvLimit;
   if (next < 0 || next >= STATE.rvTotal) return;
   STATE.rvOffset = next;
+  clearReviewSelection();
   loadReview();
 }
 
@@ -3067,7 +3182,7 @@ async function loadReview() {
   const params = new URLSearchParams({
     limit: String(STATE.rvLimit),
     offset: String(STATE.rvOffset),
-    only_flagged: $('rvOnlyFlagged').checked ? '1' : '0',
+    bucket: STATE.rvBucket || 'issues',
   });
   if ($('rvProject').value) params.set('project_root', $('rvProject').value);
   if ($('rvSource').value) params.set('source', $('rvSource').value);
@@ -3080,30 +3195,46 @@ async function loadReview() {
   const r = await api('/api/translations?' + params.toString());
   if (!r.ok) { wrap.innerHTML = `<div class="banner err">${esc(r.error || '查询失败')}</div>`; return; }
 
+  if (r.counts) {
+    $('rvCntIssues').textContent = fmt(r.counts.issues ?? 0);
+    $('rvCntKept').textContent = fmt(r.counts.kept ?? 0);
+    $('rvCntManual').textContent = fmt(r.counts.manual ?? 0);
+    $('rvCntAll').textContent = fmt(r.counts.total ?? 0);
+    if ($('navFlagCount')) $('navFlagCount').textContent = fmt(r.counts.issues ?? 0);
+  }
+
   STATE.rvTotal = r.total || 0;
-  const rows = r.items || [];
+  STATE.rvRows = r.items || [];
+  const rows = STATE.rvRows;
   const start = STATE.rvTotal ? STATE.rvOffset + 1 : 0;
   const end = Math.min(STATE.rvTotal, STATE.rvOffset + rows.length);
   $('rvPageInfo').textContent = `显示 ${fmt(start)}–${fmt(end)} / 共 ${fmt(STATE.rvTotal)} 条`;
   $('rvPrev').disabled = STATE.rvOffset <= 0;
   $('rvNext').disabled = STATE.rvOffset + STATE.rvLimit >= STATE.rvTotal;
+  syncReviewBatchBar();
 
   if (!rows.length) {
-    wrap.innerHTML = '<div class="empty">没有匹配的译文记录</div>';
+    wrap.innerHTML = '<div class="empty">当前筛选下没有需要处理的译文 🎉</div>';
     return;
   }
 
   wrap.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px">${rows.map(it => `
-    <div style="border:1px solid var(--border);border-radius:var(--radius-md);padding:11px 13px;background:var(--surface-2)" data-rv-card="${esc(it.id)}">
+    <div style="border:1px solid var(--border);border-radius:var(--radius-md);padding:11px 13px;background:var(--surface-2);transition:border-color .15s" data-rv-card="${esc(it.id)}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
         <div style="display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap">
+          <input type="checkbox" data-rv-check="${esc(it.id)}" ${STATE.rvSelected.has(it.id) ? 'checked' : ''} style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer">
           <span class="mono" style="font-size:11.5px;font-weight:600;color:var(--text)">${esc(it.ns ? it.ns + ':' : '')}${esc(it.key)}</span>
           <span class="badge">${esc(it.source || '—')}</span>
-          <span class="badge ${it.origin === 'manual' ? 'badge-ok' : (it.origin === 'kept' ? 'badge-warn' : '')}">${esc(it.origin)} · ${esc(it.provider || '—')}</span>
-          ${it.qa_score != null ? `<span class="badge ${it.qa_score >= 95 ? 'badge-ok' : (it.qa_score >= 80 ? 'badge-warn' : 'badge-err')}">QA ${it.qa_score}</span>` : ''}
-          ${(it.qa_flags || []).map(f => `<span class="badge badge-warn">${esc(f)}</span>`).join('')}
+          <span data-rv-badges style="display:inline-flex;gap:5px;flex-wrap:wrap">
+            <span class="badge ${it.origin === 'manual' ? 'badge-ok' : (it.origin === 'kept' ? 'badge-warn' : '')}">${esc(it.origin)} · ${esc(it.provider || '—')}</span>
+            ${it.qa_score != null ? `<span class="badge ${it.qa_score >= 95 ? 'badge-ok' : (it.qa_score >= 80 ? 'badge-warn' : 'badge-err')}">QA ${it.qa_score}</span>` : ''}
+            ${(it.qa_flags || []).map(f => String(f).startsWith('term:')
+              ? `<button type="button" class="badge badge-warn" style="cursor:pointer" data-add-term="${esc(String(f).slice(5))}" title="点击去术语表添加">${esc(f)}</button>`
+              : `<span class="badge badge-warn">${esc(f)}</span>`).join('')}
+          </span>
         </div>
         <div style="display:flex;gap:6px">
+          <button class="btn btn-ghost btn-sm" data-rv-confirm="${esc(it.id)}" title="确认无需翻译并清除告警">确认保留</button>
           <button class="btn btn-sm" data-rv-retrans="${esc(it.id)}">重翻</button>
           <button class="btn btn-primary btn-sm" data-rv-save="${esc(it.id)}">保存</button>
         </div>
@@ -3114,22 +3245,75 @@ async function loadReview() {
           <div class="mono" style="font-size:12px;line-height:1.5;padding:7px 9px;background:var(--surface);border:1px solid var(--border);border-radius:6px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto">${esc((it.src_texts || []).join('\n---SEG---\n'))}</div>
         </div>
         <div>
-          <div class="hint" style="margin:0 0 4px">译文（多段用 <span class="mono">---SEG---</span> 分隔）</div>
+          <div class="hint" style="margin:0 0 4px">译文（<span class="mono">Ctrl+Enter</span> 保存，多段用 <span class="mono">---SEG---</span>）</div>
           <textarea data-rv-input="${esc(it.id)}" style="min-height:58px;max-height:140px;font-family:var(--font-sans);font-size:12.5px">${esc((it.dst_texts || []).join('\n---SEG---\n'))}</textarea>
         </div>
       </div>
     </div>`).join('')}</div>`;
 
+  wrap.querySelectorAll('[data-rv-check]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) STATE.rvSelected.add(cb.dataset.rvCheck);
+      else STATE.rvSelected.delete(cb.dataset.rvCheck);
+      syncReviewBatchBar();
+    });
+  });
+
+  wrap.querySelectorAll('[data-add-term]').forEach(b => b.addEventListener('click', () => {
+    switchView('glossary');
+    $('gNewEn').value = b.dataset.addTerm;
+    $('gNewZh').focus();
+    toast(`已填入术语「${b.dataset.addTerm}」`, 'info');
+  }));
+
+  wrap.querySelectorAll('[data-rv-input]').forEach(ta => {
+    ta.addEventListener('input', () => {
+      const card = wrap.querySelector(`[data-rv-card="${ta.dataset.rvInput}"]`);
+      if (card) card.style.borderColor = 'var(--accent-border)';
+    });
+    ta.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        const saveBtn = wrap.querySelector(`[data-rv-save="${ta.dataset.rvInput}"]`);
+        if (saveBtn) saveBtn.click();
+      }
+    });
+  });
+
   wrap.querySelectorAll('[data-rv-save]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.rvSave;
+      const card = wrap.querySelector(`[data-rv-card="${id}"]`);
       const ta = wrap.querySelector(`[data-rv-input="${id}"]`);
       const dst = ta.value.split(/\n?---SEG---\n?/);
       btn.disabled = true;
       try {
         const res = await api('/api/translations/update', { id, dst_texts: dst });
-        if (res.ok) { toast('已保存人工校对译文', 'ok'); refreshDbStats(false); loadReview(); }
-        else toast(res.error || '保存失败', 'err');
+        if (res.ok) {
+          toast('已保存人工校对（原位更新）', 'ok');
+          if (card) { card.style.borderColor = 'var(--ok-border)'; updateCardBadgesInPlace(card, res); }
+          refreshDbStats(false);
+        } else toast(res.error || '保存失败', 'err');
+      } finally { btn.disabled = false; }
+    });
+  });
+
+  wrap.querySelectorAll('[data-rv-confirm]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.rvConfirm;
+      const card = wrap.querySelector(`[data-rv-card="${id}"]`);
+      btn.disabled = true;
+      try {
+        const res = await api('/api/translations/confirm', { ids: [id] });
+        if (res.ok) {
+          toast('已确认保留并清除告警', 'ok');
+          if (card) {
+            card.style.borderColor = 'var(--ok-border)';
+            card.style.opacity = '0.6';
+            updateCardBadgesInPlace(card, { origin: 'manual', provider: 'manual', qa_score: 100, qa_flags: [] });
+          }
+          refreshDbStats(false);
+        } else toast(res.error || '操作失败', 'err');
       } finally { btn.disabled = false; }
     });
   });
@@ -3137,6 +3321,7 @@ async function loadReview() {
   wrap.querySelectorAll('[data-rv-retrans]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.rvRetrans;
+      const card = wrap.querySelector(`[data-rv-card="${id}"]`);
       btn.disabled = true;
       try {
         const res = await api('/api/translations/retranslate', { id });
@@ -3144,6 +3329,7 @@ async function loadReview() {
           toast(`已用 ${res.provider} 重翻`, 'ok');
           const ta = wrap.querySelector(`[data-rv-input="${id}"]`);
           if (ta) ta.value = (res.dst_texts || []).join('\n---SEG---\n');
+          if (card) { card.style.borderColor = 'var(--ok-border)'; updateCardBadgesInPlace(card, res); }
         } else toast(res.error || '重翻失败', 'err');
       } finally { btn.disabled = false; }
     });

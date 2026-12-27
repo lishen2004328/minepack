@@ -155,7 +155,7 @@ def find_guide_dirs(root: Path) -> list[tuple[str, Path]]:
     found: list[tuple[str, Path]] = []
     kj = root / 'kubejs' / 'assets'
     if kj.is_dir():
-        for pattern in ('*/ae2guide', '*/guides'):
+        for pattern in ('*/ae2guide', '*/guides', '*/guideme_guides'):
             for gd in sorted(kj.glob(pattern)):
                 if gd.is_dir() and not gd.name.startswith('_zh'):
                     found.append((gd.parent.name, gd))
@@ -264,7 +264,7 @@ def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path, 
 import zipfile
 
 _JAR_PATCHOULI_RE = re.compile(r'^assets/([^/]+)/patchouli_books/([^/]+)/en_us/(.+\.json)$')
-_JAR_GUIDE_RE = re.compile(r'^assets/([^/]+)/ae2guide/(.+\.md)$')
+_JAR_GUIDE_RE = re.compile(r'^assets/([^/]+)/(?:ae2guide|guideme_guides)/(.+\.md)$')
 _KJS_LANG_RE = re.compile(
     r"""event\.(?:add|renameItem|renameBlock)\(\s*['"]([^'"]+)['"]\s*,\s*['"]((?:[^'"\\]|\\.)+)['"]\s*\)"""
 )

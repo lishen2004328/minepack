@@ -155,6 +155,22 @@ def load_lang(text: str) -> dict[str, str]:
     return out
 
 
+def load_legacy_lang(text: str) -> dict[str, str]:
+    """解析旧版 Minecraft key=value 格式的 .lang 语言文件。"""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith('#') or s.startswith('//'):
+            continue
+        if '=' not in s:
+            continue
+        k, v = s.split('=', 1)
+        k, v = k.strip(), v.strip()
+        if k and v:
+            out[k] = v
+    return out
+
+
 def _read_zip_text(zf: zipfile.ZipFile, name: str) -> str:
     return zf.read(name).decode('utf-8-sig', errors='replace')
 
@@ -211,6 +227,25 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
                         zh = load_lang(_read_zip_text(zf, zh_name))
                         add_covered(ns, zh.keys())
                         jar_zh.setdefault(ns, set()).update(zh.keys())
+                # 兼容旧版 key=value 格式的 assets/<ns>/lang/en_us.lang
+                for name in names:
+                    ml = re.match(r'^assets/([^/]+)/lang/en_us\.lang$', name)
+                    if not ml:
+                        continue
+                    ns = ml.group(1)
+                    en_l = load_legacy_lang(_read_zip_text(zf, name))
+                    if en_l:
+                        if ns in en_by_ns:
+                            merged = dict(en_l)
+                            merged.update(en_by_ns[ns][0])
+                            en_by_ns[ns] = (merged, en_by_ns[ns][1])
+                        else:
+                            en_by_ns[ns] = (en_l, f'{jar.name}!{name}')
+                    zh_l_name = f'assets/{ns}/lang/zh_cn.lang'
+                    if zh_l_name in names:
+                        zh_l = load_legacy_lang(_read_zip_text(zf, zh_l_name))
+                        add_covered(ns, zh_l.keys())
+                        jar_zh.setdefault(ns, set()).update(zh_l.keys())
         except zipfile.BadZipFile:
             warnings.append(f'{jar.name}: 不是有效的 zip')
 
@@ -228,6 +263,19 @@ def scan_pack(root: str, include_embedded_json: bool = False, include_covered: b
                         m = re.match(r'^assets/([^/]+)/lang/(zh_cn)\.json$', name)
                         if m:
                             add_covered(m.group(1), load_lang(_read_zip_text(zf, name)).keys())
+                            continue
+                        me = LANG_IN_JAR.match(name)
+                        if me:
+                            ns = me.group(1)
+                            rp_en = load_lang(_read_zip_text(zf, name))
+                            if rp_en:
+                                if ns in en_by_ns:
+                                    merged = dict(en_by_ns[ns][0])
+                                    for rk, rv in rp_en.items():
+                                        merged.setdefault(rk, rv)
+                                    en_by_ns[ns] = (merged, en_by_ns[ns][1])
+                                else:
+                                    en_by_ns[ns] = (rp_en, f'{rp.name}!{name}')
             except zipfile.BadZipFile:
                 warnings.append(f'{rp.name}: 不是有效的 zip')
 

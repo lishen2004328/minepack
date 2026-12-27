@@ -108,6 +108,20 @@ TOOLS = [
         },
     },
     {
+        'name': 'restore_pack',
+        'description': '将整合包实例还原为 minepack 安装前的状态（优先使用 install_manifest.json 精准快照还原，旧版自动回退 .bak 兼容还原；绝不删除本地 SQLite 译文库）。',
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'path': {'type': 'string', 'description': '整合包实例根目录'},
+                'out_dir': {'type': 'string', 'description': '构建输出目录，留空用 output/<实例名>'},
+                'pack_name': {'type': 'string'},
+                'dry_run': {'type': 'boolean', 'description': '仅预览将恢复/删除的文件，不实际执行'},
+            },
+            'required': ['path'],
+        },
+    },
+    {
         'name': 'list_projects',
         'description': '列出已登记的整合包项目及其汉化进度、中断状态、历史任务数与上次构建信息。',
         'inputSchema': {'type': 'object', 'properties': {}},
@@ -256,6 +270,17 @@ def call_tool(name: str, args: dict) -> dict:
             pack_format=int(args.get('pack_format') or service.load_config().get('pack_format') or 34),
             install=bool(args.get('install', True)),
             write_kubejs=bool(args.get('write_kubejs', True)))
+        return text_result(rep)
+
+    if name == 'restore_pack':
+        path = args.get('path', '')
+        if not Path(path).is_dir():
+            return text_result({'error': f'目录不存在: {path}'}, True)
+        rep = service.restore_pack(
+            path,
+            out_dir=args.get('out_dir') or None,
+            pack_name=args.get('pack_name') or None,
+            dry_run=bool(args.get('dry_run', False)))
         return text_result(rep)
 
     if name == 'list_projects':

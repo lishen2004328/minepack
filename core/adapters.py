@@ -109,7 +109,8 @@ def scan_patchouli(root: Path) -> tuple[list[dict], dict]:
     return items, {'books': len(dirs), 'files': files, 'items': len(items)}
 
 
-def build_patchouli(root: Path, translations: dict[str, list[str]], out_dir: Path, install: bool = True) -> dict:
+def build_patchouli(root: Path, translations: dict[str, list[str]], out_dir: Path,
+                    install: bool = True, on_before_write=None) -> dict:
     dirs = find_patchouli_en_dirs(root)
     if not dirs:
         return {}
@@ -144,6 +145,8 @@ def build_patchouli(root: Path, translations: dict[str, list[str]], out_dir: Pat
             dest.write_text(txt, encoding='utf-8')
             if install:
                 target = zh_dir / rel
+                if on_before_write:
+                    on_before_write(target)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(txt, encoding='utf-8')
             files_written += 1
@@ -263,7 +266,8 @@ def scan_guides(root: Path) -> tuple[list[dict], dict]:
 
 
 def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path,
-                 install: bool = True, target_lang: str = 'zh_cn') -> dict:
+                 install: bool = True, target_lang: str = 'zh_cn',
+                 on_before_write=None) -> dict:
     dirs = find_guide_dirs(root)
     if not dirs:
         return {}
@@ -317,6 +321,8 @@ def build_guides(root: Path, translations: dict[str, list[str]], out_dir: Path,
             dest.write_text(out_txt, encoding='utf-8')
             if install:
                 target = gd / target_rel
+                if on_before_write:
+                    on_before_write(target)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(out_txt, encoding='utf-8')
             files_written += 1

@@ -6,6 +6,7 @@
   python cli.py translate "D:\\...\\FTB Continuum 2" --limit 20 --provider mock
   python cli.py translate "D:\\...\\FTB Continuum 2" --wait
   python cli.py build    "D:\\...\\FTB Continuum 2" --no-install
+  python cli.py restore  "D:\\...\\FTB Continuum 2" --dry-run
   python cli.py stats
   python cli.py serve --port 8770
 """
@@ -65,6 +66,12 @@ def cmd_build(args):
     jprint(rep)
 
 
+def cmd_restore(args):
+    rep = service.restore_pack(args.path, out_dir=args.out_dir, pack_name=args.pack_name,
+                               dry_run=args.dry_run)
+    jprint(rep)
+
+
 def cmd_stats(args):
     jprint(service.stats(args.path))
 
@@ -112,6 +119,13 @@ def main():
     p.add_argument('--no-install', action='store_true', help='只生成到输出目录，不装回实例')
     p.add_argument('--no-kubejs', action='store_true')
     p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser('restore', help='还原整合包实例到汉化安装前状态（保留本地译文库）')
+    p.add_argument('path')
+    p.add_argument('--out-dir', dest='out_dir')
+    p.add_argument('--pack-name', dest='pack_name')
+    p.add_argument('--dry-run', dest='dry_run', action='store_true', help='仅预览将恢复和移除的文件，不实际修改')
+    p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser('stats', help='数据库统计')
     p.add_argument('path', nargs='?')

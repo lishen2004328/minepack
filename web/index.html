@@ -1554,6 +1554,10 @@
                 <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
                 生成并构建汉化包
               </button>
+              <button class="btn" id="btnRestore" onclick="openRestoreModal()" title="将实例还原为安装汉化前的状态（保留本地译文库）">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                还原
+              </button>
               <button class="btn" onclick="openOutputFolder()" title="打开输出目录">打开目录</button>
             </div>
             <div id="buildResult"></div>
@@ -2050,6 +2054,25 @@
         <button class="btn btn-sm" id="jobFailReviewBtn">打开译文复核</button>
         <button class="btn btn-sm" id="jobFailResumeBtn">继续翻译该整合包</button>
         <button class="btn btn-primary btn-sm" onclick="closeJobFailModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="restoreModal">
+  <div class="modal" style="width:min(640px,100%)">
+    <div class="modal-head">
+      <h3>还原整合包实例</h3>
+      <button class="btn btn-ghost btn-icon" onclick="closeRestoreModal()" title="关闭 (Esc)">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" style="overflow:auto;gap:12px" id="restoreBody"></div>
+    <div class="modal-foot">
+      <span class="hint" style="margin:0">本地译文库保留，随时可重新一键构建</span>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm" onclick="closeRestoreModal()">取消</button>
+        <button class="btn btn-primary btn-sm" id="restoreConfirmBtn" style="background:var(--err);border-color:var(--err)" onclick="confirmRestore()" disabled>确认还原</button>
       </div>
     </div>
   </div>
@@ -2937,6 +2960,81 @@ async function doBuild() {
   }
 }
 
+/* ---------------- Restore ---------------- */
+let _restoreTarget = null;
+
+function closeRestoreModal() {
+  $('restoreModal').classList.remove('show');
+  _restoreTarget = null;
+}
+
+async function openRestoreModal(overridePath = '') {
+  const path = (overridePath || $('path').value || '').trim();
+  if (!path) { toast('请先选择要还原的整合包实例目录', 'warn'); return; }
+  const out_dir = overridePath ? '' : ($('out_dir').value.trim());
+  const pack_name = $('pack_name').value.trim();
+  _restoreTarget = { path, out_dir, pack_name };
+  $('restoreConfirmBtn').disabled = true;
+  $('restoreConfirmBtn').textContent = '确认还原';
+  $('restoreBody').innerHTML = '<div class="banner"><div class="banner-body">正在扫描可还原的文件与备份快照…</div></div>';
+  $('restoreModal').classList.add('show');
+
+  const r = await api('/api/restore', { path, out_dir, pack_name, dry_run: true });
+  if (!r.ok) {
+    $('restoreBody').innerHTML = `<div class="banner err"><div class="banner-body">${esc(r.error || '预览失败')}</div></div>`;
+    return;
+  }
+  const modeBadge = r.mode === 'manifest'
+    ? '<span class="badge badge-ok">精准快照还原</span>'
+    : '<span class="badge badge-warn">旧版 .bak 兼容还原</span>';
+  const warnHtml = (r.warnings || []).map(w => `<div class="banner warn"><div class="banner-body">${esc(w)}</div></div>`).join('');
+  const renderList = (title, arr) => (!arr || !arr.length) ? '' : `
+    <div style="margin-top:4px">
+      <div class="hint" style="margin:0 0 4px;font-weight:600">${esc(title)}（显示前 ${arr.length} 项）</div>
+      <div class="file-list">${arr.map(x => `<div class="file-chip"><span title="${esc(x)}">${esc(x)}</span></div>`).join('')}</div>
+    </div>`;
+  const emptyHtml = r.can_restore ? '' : '<div class="banner"><div class="banner-body">未检测到需要还原的汉化资源包、任务书备份或快照记录。</div></div>';
+
+  $('restoreBody').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <div class="mono" style="font-size:12px;color:var(--text-2);word-break:break-all">${esc(r.root || path)}</div>
+      ${modeBadge}
+    </div>
+    <div class="kpi-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="kpi"><div class="kpi-label">待恢复原文件</div><div class="kpi-val ok">${fmt(r.restored || 0)}</div></div>
+      <div class="kpi"><div class="kpi-label">待移除新增</div><div class="kpi-val err">${fmt(r.deleted || 0)}</div></div>
+      <div class="kpi"><div class="kpi-label">options.txt</div><div class="kpi-val accent">${r.options_updated ? '回退' : '无变更'}</div></div>
+    </div>
+    ${emptyHtml}
+    ${warnHtml}
+    ${renderList('恢复为原始版本', r.samples_restore)}
+    ${renderList('删除 minepack 新增文件', r.samples_delete)}`;
+  $('restoreConfirmBtn').disabled = !r.can_restore;
+}
+
+async function confirmRestore() {
+  if (!_restoreTarget) return;
+  const { path, out_dir, pack_name } = _restoreTarget;
+  $('restoreConfirmBtn').disabled = true;
+  $('restoreConfirmBtn').textContent = '还原中…';
+  const r = await api('/api/restore', { path, out_dir, pack_name, dry_run: false });
+  if (!r.ok) {
+    toast('还原失败：' + (r.error || '未知错误'), 'err');
+    log('还原失败：' + (r.error || '未知错误'), 'err');
+    $('restoreConfirmBtn').disabled = false;
+    $('restoreConfirmBtn').textContent = '确认还原';
+    return;
+  }
+  closeRestoreModal();
+  const msg = `已还原：恢复 ${fmt(r.restored || 0)} 个原文件，移除 ${fmt(r.deleted || 0)} 个新增文件${r.options_updated ? '，已回退 options.txt' : ''}`;
+  log(msg, 'ok');
+  toast('整合包已还原（译文库已保留）', 'ok');
+  if ($('buildResult')) {
+    $('buildResult').innerHTML = `<div class="banner ok" style="margin-top:10px"><div class="banner-body">${esc(msg)}</div></div>`;
+  }
+  loadProjects();
+}
+
 /* ---------------- Projects View ---------------- */
 function fmtDate(ts) {
   if (!ts) return '—';
@@ -3057,6 +3155,7 @@ function renderProjects() {
                 : `<button class="btn btn-sm" data-open="${esc(p.root)}">打开工作台</button>`)}
           <button class="btn btn-sm" data-jobs-of="${esc(p.name)}">查看任务</button>
           <button class="btn btn-ghost btn-sm" data-relocate="${esc(p.root)}">更改路径</button>
+          <button class="btn btn-ghost btn-sm" data-restore="${esc(p.root)}" title="还原到安装前状态（保留译文库）">还原</button>
           <span class="spacer"></span>
           <button class="btn btn-ghost btn-sm" style="color:var(--err)" data-remove="${esc(p.root)}" data-name="${esc(p.name)}">移除</button>
         </div>
@@ -3072,6 +3171,7 @@ function renderProjects() {
     switchView('jobs');
   }));
   wrap.querySelectorAll('[data-relocate]').forEach(b => b.addEventListener('click', () => openBrowser('relocate_project', b.dataset.relocate)));
+  wrap.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', () => openRestoreModal(b.dataset.restore)));
   wrap.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => removeProject(b.dataset.remove, b.dataset.name)));
 }
 
@@ -3795,6 +3895,7 @@ document.addEventListener('keydown', e => {
     closeBrowser();
     closeGlossaryJson();
     closeJobFailModal();
+    closeRestoreModal();
   }
 });
 

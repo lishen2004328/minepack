@@ -515,6 +515,19 @@ def build_pack(path: str, out_dir: str | None = None, pack_name: str | None = No
     return report
 
 
+def restore_pack(path: str, out_dir: str | None = None, pack_name: str | None = None,
+                 dry_run: bool = False) -> dict:
+    cfg = load_config()
+    root = Path(path).expanduser()
+    out = Path(out_dir) if out_dir else (OUTPUT / root.stem)
+    name = pack_name or cfg.get('pack_name') or '整合包汉化补丁'
+    res = builder.restore(root, out, pack_name=name, dry_run=bool(dry_run))
+    if not dry_run:
+        with _lock:
+            _scan_cache.clear()
+    return res
+
+
 def stats(path: str | None = None) -> dict:
     d = db()
     out = d.stats(str(Path(path).resolve()) if path else None)
@@ -584,6 +597,7 @@ def list_projects() -> list[dict]:
             'status': status,
             'can_resume': can_resume,
             'last_build': _read_last_build(p['name']),
+            'has_manifest': (OUTPUT / Path(root).stem / builder.MANIFEST_NAME).is_file() or (OUTPUT / p['name'] / builder.MANIFEST_NAME).is_file(),
         })
         out.append(p)
     return out

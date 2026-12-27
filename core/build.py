@@ -10,6 +10,10 @@ from pathlib import Path
 from . import adapters, qjson5, snbt
 
 
+MANIFEST_NAME = 'install_manifest.json'
+BACKUP_DIR_NAME = 'backups'
+
+
 def _pack_mcmeta(desc: str, pack_format: int) -> str:
     meta = {
         'pack': {
@@ -54,6 +58,133 @@ def enable_resourcepack_in_options(root: Path, zip_name: str) -> bool:
     return True
 
 
+def _safe_rel(target: Path, root_resolved: Path) -> str | None:
+    try:
+        return target.resolve().relative_to(root_resolved).as_posix()
+    except Exception:
+        return None
+
+
+def _cleanup_empty_parents(path: Path, stop_at: Path) -> None:
+    stop = stop_at.resolve()
+    cur = path.parent
+    while True:
+        try:
+            cur_r = cur.resolve()
+        except Exception:
+            break
+        if cur_r == stop or stop not in cur_r.parents:
+            break
+        try:
+            if cur_r.is_dir() and not any(cur_r.iterdir()):
+                cur_r.rmdir()
+                cur = cur.parent
+            else:
+                break
+        except Exception:
+            break
+
+
+def _remove_resourcepack_from_options(root: Path, zip_name: str) -> bool:
+    opt = root / 'options.txt'
+    if not opt.is_file():
+        return False
+    raw = opt.read_text(encoding='utf-8-sig', errors='replace')
+    token = f'file/{zip_name}'
+    lines = raw.splitlines()
+    changed = False
+    for idx, line in enumerate(lines):
+        if not line.startswith('resourcePacks:'):
+            continue
+        try:
+            arr = json.loads(line[len('resourcePacks:'):].strip())
+        except Exception:
+            continue
+        if not isinstance(arr, list) or token not in arr:
+            continue
+        arr = [x for x in arr if x != token]
+        lines[idx] = 'resourcePacks:' + json.dumps(arr, ensure_ascii=False)
+        changed = True
+        break
+    if changed:
+        opt.write_text('\n'.join(lines) + ('\n' if raw.endswith('\n') else ''), encoding='utf-8')
+    return changed
+
+
+class _BackupTracker:
+    """记录首次写入前的原始文件快照（overwritten）与新增文件（created），支持精准还原。"""
+
+    def __init__(self, root: Path, out_dir: Path, pack_name: str, target_lang: str):
+        self.root = root.resolve()
+        self.out_dir = out_dir
+        self.manifest_path = out_dir / MANIFEST_NAME
+        self.backup_dir = out_dir / BACKUP_DIR_NAME
+        self.pack_name = pack_name
+        self.target_lang = target_lang
+        self.overwritten: dict[str, str] = {}
+        self.created: list[str] = []
+        self._created_set: set[str] = set()
+        self._load()
+
+    def _load(self) -> None:
+        if not self.manifest_path.is_file():
+            return
+        try:
+            data = json.loads(self.manifest_path.read_text(encoding='utf-8'))
+            if str(Path(data.get('root', '')).resolve()).lower() != str(self.root).lower():
+                return
+            self.overwritten = dict(data.get('overwritten') or {})
+            for r in (data.get('created') or []):
+                if r not in self._created_set and r not in self.overwritten:
+                    self._created_set.add(r)
+                    self.created.append(r)
+        except Exception:
+            pass
+
+    def record(self, target: Path) -> None:
+        rel = _safe_rel(target, self.root)
+        if not rel or rel in self.overwritten or rel in self._created_set:
+            return
+        if target.is_file():
+            bkp = self.backup_dir / rel
+            bkp.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target, bkp)
+            self.overwritten[rel] = rel
+        else:
+            self._created_set.add(rel)
+            self.created.append(rel)
+
+    def record_tree_existing(self, target_dir: Path) -> None:
+        if not target_dir.is_dir():
+            return
+        for f in target_dir.rglob('*'):
+            if f.is_file():
+                self.record(f)
+
+    def record_tree_created(self, target_dir: Path) -> None:
+        if not target_dir.is_dir():
+            return
+        for f in target_dir.rglob('*'):
+            if f.is_file():
+                rel = _safe_rel(f, self.root)
+                if rel and rel not in self.overwritten and rel not in self._created_set:
+                    self._created_set.add(rel)
+                    self.created.append(rel)
+
+    def save(self) -> None:
+        data = {
+            'version': 1,
+            'root': str(self.root),
+            'pack_name': self.pack_name,
+            'target_lang': self.target_lang,
+            'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            'overwritten': self.overwritten,
+            'created': self.created,
+        }
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
 def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
           pack_name: str = '整合包汉化补丁', pack_format: int = 34,
           install: bool = True, write_kubejs: bool = True,
@@ -64,6 +195,7 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
     root = Path(scan_result['path'])
     if scan_result.get('single_file'):
         install = False
+    tracker = _BackupTracker(root, out_dir, pack_name, lang) if install else None
     items = scan_result['items']
     report = {'pack_name': pack_name, 'target_lang': lang, 'mods': {}, 'quests': {}, 'files': [], 'warnings': []}
 
@@ -93,11 +225,13 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
 
     if install:
         target = root / 'resourcepacks' / rp_path.name
+        tracker.record(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(rp_path, target)
         report['files'].append(str(target))
         if enable_options:
             try:
+                tracker.record(root / 'options.txt')
                 if enable_resourcepack_in_options(root, rp_path.name):
                     report['options_enabled'] = True
             except Exception as exc:
@@ -118,6 +252,7 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
                     existing = json.loads(f.read_text(encoding='utf-8-sig'))
                 except Exception:
                     existing = {}
+            tracker.record(f)
             existing.update(kvs)
             f.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding='utf-8')
             count += 1
@@ -145,6 +280,7 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
         out_copy.write_text(new_text, encoding='utf-8')
         report['files'].append(str(out_copy))
         if install:
+            tracker.record(dst)
             dst.write_text(new_text, encoding='utf-8')
             report['files'].append(str(dst))
         report['quests'].update({'replaced': done, 'skipped': skipped, 'entries': len(entries)})
@@ -169,26 +305,201 @@ def build(scan_result: dict, translations: dict[str, list[str]], out_dir: Path,
 
             if install:
                 if zh_dir.exists():
+                    tracker.record_tree_existing(zh_dir)
                     backup = zh_dir.with_name('zh_cn.bak')
                     if not backup.exists():
                         shutil.copytree(zh_dir, backup)
                         report['quests']['backup'] = str(backup)
                     shutil.rmtree(zh_dir)
                 shutil.copytree(out_mirror, zh_dir)
+                tracker.record_tree_created(zh_dir)
                 report['files'].append(str(zh_dir))
             report['quests'].update({'format': 'json5', **stat})
 
     # ---------- 4. 扩展适配器：Patchouli 手册 & GuideME/AE2 指南 ----------
-    p_rep = adapters.build_patchouli(root, translations, out_dir, install=install)
+    p_rep = adapters.build_patchouli(root, translations, out_dir, install=install,
+                                     on_before_write=(tracker.record if tracker else None))
     if p_rep:
         report['patchouli'] = p_rep
         report['files'].append(p_rep['out'])
-    g_rep = adapters.build_guides(root, translations, out_dir, install=install, target_lang=lang)
+    g_rep = adapters.build_guides(root, translations, out_dir, install=install, target_lang=lang,
+                                  on_before_write=(tracker.record if tracker else None))
     if g_rep:
         report['guides'] = g_rep
         report['files'].append(g_rep['out'])
+
+    if tracker:
+        tracker.save()
+        report['manifest'] = str(tracker.manifest_path)
 
     report['finished'] = time.strftime('%Y-%m-%d %H:%M:%S')
     (out_dir / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     report['files'].append(str(out_dir / 'report.json'))
     return report
+
+
+def restore(root: Path, out_dir: Path, pack_name: str = '整合包汉化补丁',
+            dry_run: bool = False, keep_backups: bool = False) -> dict:
+    """将整合包实例还原为 minepack 安装前的状态（绝不删除本地 SQLite 译文库）。
+
+    - 精准模式（manifest）：按 install_manifest.json + backups/ 逐文件恢复与移除新增。
+    - 兼容模式（legacy_bak）：旧版本未生成清单时，安全移除资源包 zip、回退 options.txt 与任务书 .bak。
+    """
+    root = Path(root).resolve()
+    out_dir = Path(out_dir)
+    if not root.is_dir():
+        raise FileNotFoundError(f'目录不存在：{root}')
+
+    manifest_path = out_dir / MANIFEST_NAME
+    backup_dir = out_dir / BACKUP_DIR_NAME
+    warnings: list[str] = []
+    samples_restore: list[str] = []
+    samples_delete: list[str] = []
+    restored = 0
+    deleted = 0
+    options_updated = False
+
+    def _add_sample(lst: list[str], rel: str):
+        if len(lst) < 12:
+            lst.append(rel)
+
+    use_manifest = False
+    manifest = {}
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            if str(Path(manifest.get('root', '')).resolve()).lower() == str(root).lower():
+                use_manifest = True
+        except Exception as exc:
+            warnings.append(f'读取还原清单失败，降级为备份兼容模式：{exc}')
+
+    if use_manifest:
+        m_pack = manifest.get('pack_name') or pack_name
+        overwritten = dict(manifest.get('overwritten') or {})
+        created = list(manifest.get('created') or [])
+
+        for rel, bkp_rel in overwritten.items():
+            target = (root / rel).resolve()
+            src = backup_dir / bkp_rel
+            if root not in target.parents:
+                continue
+            if not src.is_file():
+                warnings.append(f'备份文件缺失，已跳过：{rel}')
+                continue
+            _add_sample(samples_restore, rel)
+            restored += 1
+            if rel == 'options.txt':
+                options_updated = True
+            if not dry_run:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
+
+        for rel in created:
+            target = (root / rel).resolve()
+            if root not in target.parents:
+                continue
+            if target.is_file():
+                _add_sample(samples_delete, rel)
+                deleted += 1
+                if not dry_run:
+                    target.unlink()
+                    _cleanup_empty_parents(target, root)
+
+        if 'options.txt' not in overwritten:
+            if dry_run:
+                opt = root / 'options.txt'
+                if opt.is_file() and f'file/{m_pack}.zip' in opt.read_text(encoding='utf-8-sig', errors='replace'):
+                    options_updated = True
+            else:
+                options_updated = _remove_resourcepack_from_options(root, f'{m_pack}.zip') or options_updated
+
+        if not dry_run and not keep_backups:
+            if manifest_path.is_file():
+                manifest_path.unlink()
+            if backup_dir.is_dir():
+                shutil.rmtree(backup_dir, ignore_errors=True)
+
+        return {
+            'ok': True,
+            'mode': 'manifest',
+            'dry_run': dry_run,
+            'root': str(root),
+            'pack_name': m_pack,
+            'restored': restored,
+            'deleted': deleted,
+            'options_updated': options_updated,
+            'samples_restore': samples_restore,
+            'samples_delete': samples_delete,
+            'warnings': warnings,
+            'can_restore': bool(restored or deleted or options_updated),
+        }
+
+    # ---------- 兼容模式：旧版本安装无 manifest ----------
+    rp_name = f'{pack_name}.zip'
+    rp = root / 'resourcepacks' / rp_name
+    if rp.is_file():
+        rel = _safe_rel(rp, root) or rp_name
+        _add_sample(samples_delete, rel)
+        deleted += 1
+        if not dry_run:
+            rp.unlink()
+
+    opt = root / 'options.txt'
+    opt_bak = root / 'options.txt.bak'
+    if opt_bak.is_file():
+        _add_sample(samples_restore, 'options.txt')
+        restored += 1
+        options_updated = True
+        if not dry_run:
+            shutil.copy2(opt_bak, opt)
+            if not keep_backups:
+                opt_bak.unlink()
+    elif opt.is_file():
+        if dry_run:
+            if f'file/{rp_name}' in opt.read_text(encoding='utf-8-sig', errors='replace'):
+                options_updated = True
+        else:
+            options_updated = _remove_resourcepack_from_options(root, rp_name)
+
+    snbt_zh = root / 'config' / 'ftbquests' / 'quests' / 'lang' / 'zh_cn.snbt'
+    snbt_bak = snbt_zh.with_suffix('.snbt.bak')
+    if snbt_bak.is_file():
+        _add_sample(samples_restore, _safe_rel(snbt_zh, root) or 'zh_cn.snbt')
+        restored += 1
+        if not dry_run:
+            shutil.copy2(snbt_bak, snbt_zh)
+            if not keep_backups:
+                snbt_bak.unlink()
+
+    q_zh_dir = root / 'config' / 'ftbquests' / 'quests' / 'lang' / 'zh_cn'
+    q_bak_dir = q_zh_dir.with_name('zh_cn.bak')
+    if q_bak_dir.is_dir():
+        cnt = sum(1 for f in q_bak_dir.rglob('*') if f.is_file())
+        if cnt:
+            _add_sample(samples_restore, f'config/ftbquests/quests/lang/zh_cn/（{cnt} 个文件）')
+            restored += cnt
+            if not dry_run:
+                if q_zh_dir.exists():
+                    shutil.rmtree(q_zh_dir)
+                shutil.copytree(q_bak_dir, q_zh_dir)
+                if not keep_backups:
+                    shutil.rmtree(q_bak_dir, ignore_errors=True)
+
+    kj_dir = root / 'kubejs' / 'assets'
+    if kj_dir.is_dir():
+        warnings.append('当前实例由旧版构建，未生成精准快照清单；为防止误删整合包自带文件，kubejs/assets/ 下的文件未自动删除。使用新版重新构建一次后即可支持逐文件精准还原。')
+
+    return {
+        'ok': True,
+        'mode': 'legacy_bak',
+        'dry_run': dry_run,
+        'root': str(root),
+        'pack_name': pack_name,
+        'restored': restored,
+        'deleted': deleted,
+        'options_updated': options_updated,
+        'samples_restore': samples_restore,
+        'samples_delete': samples_delete,
+        'warnings': warnings,
+        'can_restore': bool(restored or deleted or options_updated),
+    }

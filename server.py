@@ -10,6 +10,7 @@
   GET  /api/jobs              GET /api/job?id=
   GET  /api/job/stream?id=    POST /api/job/stop
   POST /api/build
+  POST /api/restore
   GET  /api/stats?path=
   GET  /api/fs/list?path=
   GET  /api/glossary          POST /api/glossary
@@ -230,6 +231,16 @@ class Handler(BaseHTTPRequestHandler):
                     target_lang=(data.get('target_lang') or '').strip() or None,
                     enable_options=data.get('enable_options'))
                 return self.json({'ok': True, 'report': rep})
+            if u.path == '/api/restore':
+                path = (data.get('path') or '').strip().strip('"')
+                if not path:
+                    return self.err('请填写整合包目录')
+                rep = service.restore_pack(
+                    path,
+                    out_dir=(data.get('out_dir') or '').strip() or None,
+                    pack_name=(data.get('pack_name') or '').strip() or None,
+                    dry_run=bool(data.get('dry_run', False)))
+                return self.json(rep)
             if u.path == '/api/projects':
                 action = (data.get('action') or 'add').strip().lower()
                 if action == 'add':
